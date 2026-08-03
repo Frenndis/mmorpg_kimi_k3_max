@@ -1,0 +1,829 @@
+// Game orchestrator: owns the sim, wires net + store + UI intents.
+
+import * as THREE from 'three';
+import { Engine } from './engine/Engine.js';
+import { Input } from './engine/Input.js';
+import { CameraRig } from './engine/CameraRig.js';
+import { World } from './world/World.js';
+import { Player } from './entities/Player.js';
+import { Mob } from './entities/Mob.js';
+import { NPC } from './entities/NPC.js';
+import { RemotePlayer } from './entities/RemotePlayer.js';
+import { FloatingText } from './systems/FloatingText.js';
+import { SpellFX } from './systems/SpellFX.js';
+import { audio } from './audio/AudioEngine.js';
+import { MOBS, SPAWN_AREAS } from './data/mobs.js';
+import { NPCS, QUESTS, QUEST_ORDER, questsForNpc, isQuestComplete, freshQuestState } from './data/quests.js';
+import { SPELLS, xpToNext, spellsKnownAt } from './data/classes.js';
+import { ITEM_TEMPLATES, makeItem, RARITY } from './data/items.js';
+import { useStore } from '../state/store.js';
+
+const INTERACT_RANGE = 4;
+const SAVE_KEY = 'emberfall_save_v1';
+const WS_URL = `ws://${location.hostname}:8791`;
+
+export class Game {
+  constructor(canvas) {
+    this.canvas = canvas;
+    this.engine = new Engine(canvas);
+    this.input = new Input(canvas);
+    this.cameraRig = new CameraRig(this.engine.camera);
+    this.audio = audio;
+    this.mobTemplates = MOBS;
+    this.mobs = new Map();
+    this.npcs = new Map();
+    this.remotePlayers = new Map();
+    this.target = null; // Mob | RemotePlayer | NPC | null
+    this.autoAttack = false;
+    this.questState = {}; // qid -> { status: 'active'|'completed', progress: [] }
+    this.net = null;
+    this._lastSync = 0;
+    this._lastMoveSend = 0;
+    this._zone = null;
+    this._raycaster = new THREE.Raycaster();
+    this._started = false;
+  }
+
+  get player() { return this._player; }
+  get targetEntity() { return this.target && !this.target.dead ? this.target : (this.target?.dead ? this.target : null); }
+
+  async start(name, cls, save = null) {
+    const store = useStore.getState();
+    this.world = new World(this.engine.scene);
+    this.floatingText = new FloatingText(this.engine.scene, this.engine.camera);
+    this.spellFX = new SpellFX(this.engine.scene);
+    this._player = new Player(this, name, cls);
+
+    // Spawn mobs.
+    SPAWN_AREAS.forEach((area, areaIndex) => {
+      for (let i = 0; i < area.count; i++) {
+        const a = (i / area.count) * Math.PI * 2 + areaIndex;
+        const r = (0.3 + 0.7 * ((i * 37 % 10) / 10)) * area.radius;
+        const pos = new THREE.Vector3(area.cx + Math.cos(a) * r, 0, area.cz + Math.sin(a) * r);
+        this.mobs.set(`${areaIndex}_${i}`, new Mob(this, area, areaIndex, i, pos));
+      }
+    });
+
+    // NPCs.
+    for (const def of Object.values(NPCS)) {
+      this.npcs.set(def.id, new NPC(this, def));
+    }
+
+    // Input wiring.
+    this.input.onAction = (slot) => this.castSlot(slot);
+    this.input.onTab = () => this.tabTarget();
+    this.input.onClick = (x, y) => this.clickTarget(x, y);
+    this.input.onKey = (code, e) => this.handleKey(code, e);
+
+    // Net (best-effort; offline fallback).
+    await this.connectNet(name, cls);
+
+    // Restore saved character.
+    if (save && save.cls === cls) {
+      this.applySave(save);
+      this.addChat({ from: null, text: `Welcome back, ${name}. Your journey continues.`, channel: 'sys' });
+    }
+
+    // Auto-save every 10s + on page unload.
+    this._saveTimer = setInterval(() => this.save(), 10000);
+    this._saveOnUnload = () => this.save();
+    window.addEventListener('beforeunload', this._saveOnUnload);
+
+    // Initial store sync.
+    this.syncStore(true);
+    useStore.setState({ phase: 'playing', quests: { ...this.questState } });
+    this.updateNpcMarkers();
+    this._started = true;
+    this.engine.start();
+    this.engine.onUpdate((dt, t) => this.update(dt, t));
+    this.audio.resume();
+    this.audio.setZone('town');
+    this.addChat({ from: null, text: `Welcome to Emberfall, ${name}. Type /help for commands.`, channel: 'sys' });
+    this.addChat({ from: null, text: this.net?.connected ? 'Connected to the realm.' : 'Realm offline — playing solo.', channel: 'sys' });
+  }
+
+  async connectNet(name, cls) {
+    try {
+      const { NetClient } = await import('./net/NetClient.js');
+      const net = new NetClient();
+      const welcome = await net.connect(WS_URL, { name, cls });
+      this.net = net;
+      useStore.setState({ connected: true, playerCount: welcome.players.length + 1 });
+      for (const p of welcome.players) this.remotePlayers.set(p.id, new RemotePlayer(this, p));
+      // Apply authoritative mob states.
+      for (const [mobId, st] of Object.entries(welcome.mobs || {})) {
+        const mob = this.mobs.get(mobId);
+        if (mob) mob.applyServerState(st.hp, st.maxHp, st.dead, st.respawnIn);
+      }
+      net.on('join', (player) => {
+        this.remotePlayers.set(player.id, new RemotePlayer(this, player));
+        this.addChat({ from: null, text: `${player.name} has joined the realm.`, channel: 'sys' });
+      });
+      net.on('leave', (id) => {
+        const rp = this.remotePlayers.get(id);
+        if (rp) { this.addChat({ from: null, text: `${rp.name} has left the realm.`, channel: 'sys' }); rp.dispose(); this.remotePlayers.delete(id); }
+        if (this.target === rp) this.setTarget(null);
+      });
+      net.on('move', (m) => this.remotePlayers.get(m.id)?.onMove(m.pos, m.ry, m.moving, m.speed));
+      net.on('chat', (m) => this.addChat({ from: m.from, text: m.text, channel: 'say' }));
+      net.on('sys', (text) => this.addChat({ from: null, text, channel: 'sys' }));
+      net.on('players', (count) => useStore.setState({ playerCount: count }));
+      net.on('cast', (m) => this.remotePlayers.get(m.id)?.onCast());
+      net.on('swing', (id) => this.remotePlayers.get(id)?.onSwing());
+      net.on('mob', (m) => {
+        const mob = this.mobs.get(m.id);
+        if (mob) mob.applyServerState(m.hp, m.maxHp, m.dead, m.respawnIn);
+      });
+      net.on('close', () => {
+        this.net = null;
+        useStore.setState({ connected: false, playerCount: 1 });
+        for (const rp of this.remotePlayers.values()) rp.dispose();
+        this.remotePlayers.clear();
+        this.addChat({ from: null, text: 'Disconnected from the realm. Playing solo.', channel: 'sys' });
+      });
+    } catch {
+      this.net = null;
+      useStore.setState({ connected: false });
+    }
+  }
+
+  // ---------- targeting ----------
+  setTarget(entity) {
+    this.target = entity;
+    this.autoAttack = false;
+    this.syncTarget();
+    this.audio.play('click');
+  }
+
+  tabTarget() {
+    const inRange = [...this.mobs.values()]
+      .filter((m) => !m.dead && m.pos.distanceTo(this.player.pos) < 40);
+    if (!inRange.length) { this.setTarget(null); return; }
+    // Prefer mobs in the player's front cone (classic Tab behavior),
+    // then by distance.
+    const fwd = { x: Math.sin(this.player.group.rotation.y), z: Math.cos(this.player.group.rotation.y) };
+    const facing = inRange.filter((m) => {
+      const dx = m.pos.x - this.player.pos.x, dz = m.pos.z - this.player.pos.z;
+      const d = Math.hypot(dx, dz) || 1;
+      return (dx / d) * fwd.x + (dz / d) * fwd.z > 0.2;
+    });
+    const candidates = (facing.length ? facing : inRange)
+      .sort((a, b) => a.pos.distanceTo(this.player.pos) - b.pos.distanceTo(this.player.pos));
+    const idx = candidates.indexOf(this.target);
+    this.setTarget(candidates[(idx + 1) % candidates.length]);
+    this.autoAttack = true;
+  }
+
+  clickTarget(ndcX, ndcY) {
+    this._raycaster.setFromCamera({ x: ndcX, y: ndcY }, this.engine.camera);
+    const groups = [
+      ...[...this.mobs.values()].map((m) => m.group),
+      ...[...this.npcs.values()].map((n) => n.group),
+      ...[...this.remotePlayers.values()].map((r) => r.group),
+    ];
+    const hits = this._raycaster.intersectObjects(groups, true);
+    for (const hit of hits) {
+      let obj = hit.object;
+      while (obj && !obj.userData.mobId && !obj.userData.npcId && !obj.userData.playerId) obj = obj.parent;
+      if (!obj) continue;
+      if (obj.userData.mobId) {
+        const mob = this.mobs.get(obj.userData.mobId);
+        if (mob.dead) { this.tryLoot(mob); return; }
+        this.setTarget(mob);
+        return;
+      }
+      if (obj.userData.npcId) { this.interactNpc(obj.userData.npcId); return; }
+      if (obj.userData.playerId) { this.setTarget(this.remotePlayers.get(obj.userData.playerId)); return; }
+    }
+    this.setTarget(null);
+  }
+
+  handleKey(code, e) {
+    const s = useStore.getState();
+    const map = { KeyB: 'bags', KeyC: 'character', KeyL: 'quests', KeyN: 'talents', KeyH: 'help' };
+    if (map[code]) s.toggleWindow(map[code]);
+    if (code === 'KeyE') this.interactNearest();
+    if (code === 'KeyF') this.autoAttack = !this.autoAttack;
+    if (code === 'Escape') {
+      if (s.loot) useStore.setState({ loot: null });
+      else if (s.vendor) useStore.setState({ vendor: null });
+      else if (s.dialog) useStore.setState({ dialog: null });
+      else if (Object.values(s.windows).some(Boolean)) {
+        useStore.setState({ windows: { bags: false, character: false, quests: false, talents: false, help: false } });
+      } else this.setTarget(null);
+    }
+  }
+
+  // ---------- collision ----------
+  collides(x, z, r, fromX, fromZ) {
+    // Gate blocks passage while closed.
+    if (this.world.isGateClosed() && Math.abs(x) < 6) {
+      const gz = this.world.gate.z;
+      if ((this.player.pos.z > gz && z <= gz) || (this.player.pos.z < gz && z >= gz)) return true;
+    }
+    for (const o of this.world.obstacles) {
+      const dx = x - o.x, dz = z - o.z;
+      const rr = o.r + r;
+      if (dx * dx + dz * dz < rr * rr) {
+        // If we're ALREADY inside this obstacle, don't trap the entity —
+        // only block moving deeper into it.
+        if (fromX !== undefined) {
+          const fx = fromX - o.x, fz = fromZ - o.z;
+          if (fx * fx + fz * fz < rr * rr && dx * dx + dz * dz >= fx * fx + fz * fz) continue;
+        }
+        return true;
+      }
+    }
+    return false;
+  }
+
+  // ---------- interaction ----------
+  interactNearest() {
+    let best = null, bestD = INTERACT_RANGE;
+    for (const npc of this.npcs.values()) {
+      const d = npc.pos.distanceTo(this.player.pos);
+      if (d < bestD) { best = npc; bestD = d; }
+    }
+    if (best) { this.interactNpc(best.id); return; }
+    // Else loot nearest corpse.
+    for (const mob of this.mobs.values()) {
+      if (mob.dead && mob.lootItems && mob.pos.distanceTo(this.player.pos) < INTERACT_RANGE) {
+        this.tryLoot(mob);
+        return;
+      }
+    }
+  }
+
+  interactNpc(npcId) {
+    const npc = this.npcs.get(npcId);
+    if (!npc) return;
+    if (npc.pos.distanceTo(this.player.pos) > INTERACT_RANGE + 2) {
+      this.toastOnce('Too far away.', 'error');
+      return;
+    }
+    // Face each other.
+    npc.group.rotation.y = Math.atan2(this.player.pos.x - npc.pos.x, this.player.pos.z - npc.pos.z);
+    this.player.group.rotation.y = Math.atan2(npc.pos.x - this.player.pos.x, npc.pos.z - this.player.pos.z);
+
+    const role = npc.def.role;
+    if (role === 'vendor') {
+      useStore.setState({ vendor: { npcId, name: npc.name } });
+      this.audio.play('click');
+      return;
+    }
+    if (role === 'innkeeper') {
+      this.addChat({ from: npc.name, text: 'Rest here as long as you like, dear. The vale is safer when you\'re about.', channel: 'say' });
+      this.audio.play('click');
+      return;
+    }
+    if (role === 'trainer') {
+      this.addChat({ from: npc.name, text: 'New techniques come with experience. Keep training — your spells grow as you do.', channel: 'say' });
+      this.audio.play('click');
+      return;
+    }
+    // Quest NPC.
+    // Talk objectives: talking to this NPC may progress a quest (e.g. reportToGate).
+    this.progressTalk(npcId);
+    this.refreshDialog(npcId);
+    this.audio.play('click');
+  }
+
+  // Recompute the open dialog's offers from live quest state.
+  refreshDialog(npcId) {
+    const s = useStore.getState();
+    const id = npcId || s.dialog?.npcId;
+    if (!id) return;
+    const npc = this.npcs.get(id);
+    if (!npc) return;
+    const offers = questsForNpc(id, this.questState, this.player.level);
+    useStore.setState({
+      dialog: {
+        npcId: id, name: npc.name,
+        offers: offers.map((o) => ({ qid: o.quest.id, phase: o.phase })),
+        greeting: this.greetingFor(id),
+      },
+    });
+  }
+
+  greetingFor(npcId) {
+    return {
+      marshalDain: 'The Light keep you. Dawnshire needs able hands.',
+      sisterAnna: 'Blessings upon you, child.',
+      captainRella: 'Few pass this gate. Fewer return.',
+      scoutVex: 'Quiet. The keep has ears.',
+    }[npcId] || 'Greetings, traveler.';
+  }
+
+  // ---------- quests ----------
+  acceptQuest(qid) {
+    if (this.questState[qid]?.status === 'active') return;
+    this.questState[qid] = freshQuestState(qid);
+    const q = QUESTS[qid];
+    if (q.grantsItem) this.player.addToBags(makeItem(q.grantsItem));
+    // Reconcile collect objectives with items already in bags.
+    for (const o of q.objectives) {
+      if (o.type === 'collect') this.progressCollect(o.item);
+    }
+    this.audio.play('quest');
+    this.addChat({ from: null, text: `Quest accepted: ${q.name}`, channel: 'quest' });
+    this.refreshQuestUI();
+    this.updateNpcMarkers();
+    this.refreshDialog();
+  }
+
+  turnInQuest(qid, chosenItemId) {
+    const st = this.questState[qid];
+    const q = QUESTS[qid];
+    if (!st || st.status !== 'active' || !isQuestComplete(st, q)) return;
+    // Consume collected items.
+    for (const o of q.objectives) {
+      if (o.type === 'collect') this.player.removeItems(o.item, o.count);
+    }
+    if (q.grantsItem) this.player.removeItems(q.grantsItem, 1);
+    st.status = 'completed';
+    this.player.money += q.rewards.money || 0;
+    for (const itemId of q.rewards.items || []) {
+      const it = makeItem(itemId, itemId === 'healthPotion' || itemId === 'manaPotion' ? 2 : 1);
+      this.player.addToBags(it);
+      this.toastOnce(`Received: ${it.name}`, 'loot');
+    }
+    if (chosenItemId && q.rewards.chooseOne) {
+      const it = makeItem(chosenItemId);
+      this.player.addToBags(it);
+      this.toastOnce(`Received: ${it.name}`, 'loot');
+    }
+    this.audio.play('questComplete');
+    this.addChat({ from: null, text: `Quest complete: ${q.name}`, channel: 'quest' });
+    this.player.gainXp(q.rewards.xp);
+    if (qid === 'reportToGate') {
+      this.world.setGateOpen(true);
+      this.toastOnce('The North Gate grinds open...', 'quest');
+    }
+    // Keep the dialog open but refreshed — the NPC may offer the next quest.
+    this.refreshQuestUI();
+    this.updateNpcMarkers();
+    this.refreshDialog();
+    this.syncStore(true);
+  }
+
+  progressKill(tplId) {
+    let changed = false;
+    for (const [qid, st] of Object.entries(this.questState)) {
+      if (st.status !== 'active') continue;
+      const q = QUESTS[qid];
+      q.objectives.forEach((o, i) => {
+        if (o.type === 'kill' && o.mob === tplId && st.progress[i] < o.count) {
+          st.progress[i]++;
+          changed = true;
+          this.addChat({ from: null, text: `${o.label}: ${st.progress[i]}/${o.count}`, channel: 'quest' });
+        }
+      });
+    }
+    if (changed) { this.refreshQuestUI(); this.updateNpcMarkers(); }
+  }
+
+  progressCollect(itemId) {
+    let changed = false;
+    for (const [qid, st] of Object.entries(this.questState)) {
+      if (st.status !== 'active') continue;
+      const q = QUESTS[qid];
+      q.objectives.forEach((o, i) => {
+        if (o.type === 'collect' && o.item === itemId) {
+          const have = this.player.countItem(itemId);
+          const val = Math.min(have, o.count);
+          if (val !== st.progress[i]) { st.progress[i] = val; changed = true; }
+        }
+      });
+    }
+    if (changed) { this.refreshQuestUI(); this.updateNpcMarkers(); }
+  }
+
+  progressTalk(npcId) {
+    let changed = false;
+    for (const [qid, st] of Object.entries(this.questState)) {
+      if (st.status !== 'active') continue;
+      const q = QUESTS[qid];
+      q.objectives.forEach((o, i) => {
+        if (o.type === 'talk' && o.npc === npcId && st.progress[i] < o.count) {
+          st.progress[i] = o.count;
+          changed = true;
+          this.addChat({ from: null, text: `${o.label}: done`, channel: 'quest' });
+        }
+      });
+    }
+    if (changed) { this.refreshQuestUI(); this.updateNpcMarkers(); }
+  }
+
+  checkExploreObjectives() {
+    let changed = false;
+    for (const [qid, st] of Object.entries(this.questState)) {
+      if (st.status !== 'active') continue;
+      const q = QUESTS[qid];
+      q.objectives.forEach((o, i) => {
+        if (o.type === 'explore' && st.progress[i] < o.count) {
+          const dx = this.player.pos.x - o.pos[0];
+          const dz = this.player.pos.z - o.pos[1];
+          if (Math.hypot(dx, dz) < o.radius) {
+            st.progress[i] = o.count;
+            changed = true;
+            this.floatingText.spawn(this.player.pos.clone().add(new THREE.Vector3(0, 2.6, 0)), o.label, 'quest');
+            this.audio.play('quest');
+            this.addChat({ from: null, text: `${o.label}: discovered`, channel: 'quest' });
+          }
+        }
+      });
+    }
+    if (changed) { this.refreshQuestUI(); this.updateNpcMarkers(); }
+  }
+
+  refreshQuestUI() {
+    useStore.setState({ quests: JSON.parse(JSON.stringify(this.questState)) });
+  }
+
+  updateNpcMarkers() {
+    for (const npc of this.npcs.values()) {
+      if (npc.def.role !== 'quest') { npc.setMarker(null); continue; }
+      const offers = questsForNpc(npc.id, this.questState, this.player.level);
+      if (offers.some((o) => o.phase === 'complete')) npc.setMarker('complete');
+      else if (offers.some((o) => o.phase === 'available')) npc.setMarker('available');
+      else npc.setMarker(null);
+    }
+  }
+
+  // ---------- loot ----------
+  onMobKilled(mob, xp) {
+    this.player.gainXp(xp);
+    this.progressKill(mob.tpl.id);
+    if (this.target === mob) this.syncTarget();
+  }
+
+  onMobHp(mob) {
+    if (this.target === mob) this.syncTarget();
+  }
+
+  tryLoot(mob) {
+    if (!mob.dead || !mob.lootItems) return;
+    if (mob.pos.distanceTo(this.player.pos) > INTERACT_RANGE) {
+      this.toastOnce('Too far away.', 'error');
+      return;
+    }
+    if (mob.lootItems.length === 0) {
+      this.toastOnce('Nothing to loot.', 'error');
+      mob.lootItems = null;
+      return;
+    }
+    useStore.setState({ loot: { mobId: mob.id, items: mob.lootItems } });
+    this.net?.connected && this.net.sendLoot(mob.id);
+    this.audio.play('loot');
+  }
+
+  takeLoot(index) {
+    const s = useStore.getState();
+    if (!s.loot) return;
+    const mob = this.mobs.get(s.loot.mobId);
+    if (!mob || !mob.lootItems) { useStore.setState({ loot: null }); return; }
+    const item = mob.lootItems[index];
+    if (!item) return;
+    if (!this.player.addToBags({ ...item })) {
+      this.toastOnce('Bags are full.', 'error');
+      return;
+    }
+    this.addChat({ from: null, text: `You loot: ${item.name}${item.count > 1 ? ` x${item.count}` : ''}`, channel: 'loot' });
+    this.audio.play('coin');
+    mob.lootItems.splice(index, 1);
+    this.progressCollect(item.id);
+    if (mob.lootItems.length === 0) {
+      mob.lootItems = null;
+      useStore.setState({ loot: null });
+    } else {
+      useStore.setState({ loot: { mobId: mob.id, items: [...mob.lootItems] } });
+    }
+    this.syncStore(true);
+  }
+
+  takeAllLoot() {
+    const s = useStore.getState();
+    if (!s.loot) return;
+    // Repeatedly take index 0 until empty.
+    for (let i = 0; i < 40 && useStore.getState().loot; i++) this.takeLoot(0);
+  }
+
+  // ---------- vendor ----------
+  vendorStock() {
+    return ['breadLoaf', 'springWater', 'healthPotion', 'manaPotion', 'footmanSword', 'acolyteStaff', 'lightMace', 'paddedVest', 'paddedLegs', 'paddedBoots']
+      .map((id) => ITEM_TEMPLATES[id]);
+  }
+
+  buyItem(itemId) {
+    const tpl = ITEM_TEMPLATES[itemId];
+    const price = tpl.buyPrice || tpl.sellPrice * 4;
+    if (this.player.money < price) { this.toastOnce('Not enough coin.', 'error'); return; }
+    const it = makeItem(itemId);
+    if (!this.player.addToBags({ ...it })) { this.toastOnce('Bags are full.', 'error'); return; }
+    this.player.money -= price;
+    this.audio.play('coin');
+    this.syncStore(true);
+  }
+
+  sellItem(bagIndex) {
+    const item = this.player.bags[bagIndex];
+    if (!item) return;
+    if (item.questItem) { this.toastOnce('Cannot sell a quest item.', 'error'); return; }
+    this.player.money += (item.sellPrice || 1) * item.count;
+    this.player.bags[bagIndex] = null;
+    this.audio.play('coin');
+    this.progressCollect(item.id); // selling may drop collect-quest progress
+    this.syncStore(true);
+  }
+
+  // ---------- combat intents ----------
+  castSlot(slotIndex) {
+    const spellId = this.player.actionBar[slotIndex];
+    if (spellId) this.player.startCast(spellId);
+  }
+
+  // ---------- death ----------
+  onPlayerDeath() {
+    this.audio.play('death');
+    this.addChat({ from: null, text: 'You have died. Release to return to the abbey.', channel: 'sys' });
+    this.syncStore(true);
+  }
+
+  releaseSpirit() {
+    this.player.respawn();
+    this.toastOnce('You awaken at the abbey.', 'info');
+    this.syncStore(true);
+  }
+
+  // ---------- level ----------
+  onLevelUp(level) {
+    this.audio.play('levelup');
+    const fresh = this.player.learnSpellsForLevel();
+    this.floatingText.spawn(this.player.pos.clone().add(new THREE.Vector3(0, 3, 0)), `LEVEL ${level}!`, 'quest');
+    this.spellFX.levelUpPillar(this.player.pos.clone());
+    this.toastOnce(`You have reached level ${level}!`, 'level');
+    if (level === 10) this.toastOnce('Talent points available! Press N.', 'level');
+    this.syncStore(true);
+  }
+
+  spendTalent(talentId) {
+    const p = this.player;
+    if (p.talentPoints <= 0 || p.talents.includes(talentId)) return;
+    const def = TALENTS[p.cls].find((t) => t.id === talentId);
+    if (!def) return;
+    // Tier prerequisites: tier N requires a talent learned in tier N-1.
+    if (def.tier > 1) {
+      const hasPrev = p.talents.some((id) => TALENTS[p.cls].find((t) => t.id === id)?.tier === def.tier - 1);
+      if (!hasPrev) { this.toastOnce(`Requires a tier ${def.tier - 1} talent first.`, 'error'); return; }
+    }
+    p.talents.push(talentId);
+    p.talentPoints--;
+    p.recalcStats();
+    this.audio.play('quest');
+    this.syncStore(true);
+  }
+
+  // ---------- chat ----------
+  addChat(msg) {
+    useStore.getState().addChat(msg);
+  }
+
+  sendChat(text) {
+    if (!text.trim()) return;
+    if (text === '/help') {
+      this.addChat({ from: null, text: 'WASD move | RMB steer | LMB target | Tab target+attack | 1-0 spells | E interact | B bags | C character | L quests | N talents | /who', channel: 'sys' });
+      return;
+    }
+    if (text === '/who') {
+      const names = [this.player.name, ...[...this.remotePlayers.values()].map((r) => r.name)];
+      this.addChat({ from: null, text: `${names.length} player(s): ${names.join(', ')}`, channel: 'sys' });
+      return;
+    }
+    if (this.net?.connected) {
+      this.net.sendChat(text);
+      this.addChat({ from: this.player.name, text, channel: 'say' });
+    } else {
+      this.addChat({ from: this.player.name, text, channel: 'say' });
+    }
+  }
+
+  toastOnce(text, kind) {
+    useStore.getState().toast(text, kind);
+  }
+
+  // ---------- persistence ----------
+  serialize() {
+    const p = this.player;
+    const equipment = {};
+    for (const [slot, it] of Object.entries(p.equipment)) if (it) equipment[slot] = it.id;
+    const bags = [];
+    p.bags.forEach((b, i) => { if (b) bags.push({ i, id: b.id, count: b.count }); });
+    return {
+      v: 1,
+      name: p.name, cls: p.cls, level: p.level, xp: p.xp, money: p.money,
+      talentPoints: p.talentPoints, talents: [...p.talents],
+      actionBar: [...p.actionBar],
+      equipment, bags,
+      questState: JSON.parse(JSON.stringify(this.questState)),
+    };
+  }
+
+  save() {
+    if (!this._started || this.player.dead) return;
+    try { localStorage.setItem(SAVE_KEY, JSON.stringify(this.serialize())); } catch { /* full/blocked */ }
+  }
+
+  static loadSave() {
+    try {
+      const raw = localStorage.getItem(SAVE_KEY);
+      return raw ? JSON.parse(raw) : null;
+    } catch { return null; }
+  }
+
+  applySave(save) {
+    const p = this.player;
+    p.level = save.level || 1;
+    p.xp = save.xp || 0;
+    p.money = save.money ?? p.money;
+    p.talentPoints = save.talentPoints || 0;
+    p.talents = save.talents || [];
+    p.recalcStats();
+    p.hp = p.maxHp;
+    if (p.classDef.resource !== 'rage') p.resource = p.maxResource;
+    p.spells = spellsKnownAt(p.cls, p.level).map((s) => s.id);
+    if (Array.isArray(save.actionBar) && save.actionBar.length === 10) {
+      p.actionBar = save.actionBar.map((id) => (id && p.spells.includes(id) ? id : null));
+      for (const id of p.spells) if (!p.actionBar.includes(id)) {
+        const free = p.actionBar.indexOf(null);
+        if (free >= 0) p.actionBar[free] = id;
+      }
+    }
+    for (const [slot, id] of Object.entries(save.equipment || {})) {
+      if (ITEM_TEMPLATES[id]) p.equipment[slot] = makeItem(id);
+    }
+    for (const b of save.bags || []) {
+      if (ITEM_TEMPLATES[b.id] && b.i >= 0 && b.i < p.bags.length) {
+        p.bags[b.i] = makeItem(b.id, b.count || 1);
+      }
+    }
+    p.recalcStats();
+    p._equipWeaponVisual();
+    this.questState = save.questState || {};
+    if (this.questState.reportToGate?.status === 'completed') this.world.setGateOpen(true);
+    this.refreshQuestUI();
+    this.updateNpcMarkers();
+  }
+
+  // Debug/testing helper: give an item by template id.
+  debugGive(itemId, count = 1) {
+    this.player.addToBags(makeItem(itemId, count));
+    this.syncStore(true);
+  }
+
+  // ---------- store sync ----------
+  syncStore(force) {
+    const now = performance.now();
+    if (!force && now - this._lastSync < 150) return;
+    this._lastSync = now;
+    const p = this.player;
+    useStore.setState({
+      player: {
+        name: p.name, cls: p.cls, classDef: { name: p.classDef.name, color: p.classDef.color, resource: p.classDef.resource },
+        level: p.level, xp: p.xp, xpToNext: xpToNext(p.level),
+        hp: Math.round(p.hp), maxHp: p.maxHp,
+        resource: Math.round(p.resource), maxResource: p.maxResource, resourceName: p.resourceName,
+        stats: { ...p.stats }, armor: p.armor, crit: p.crit,
+        buffs: p.buffs.map((b) => ({ id: b.id, name: b.name, icon: b.icon, until: b.until })),
+        spells: [...p.spells],
+        actionBar: [...p.actionBar],
+        equipment: { ...p.equipment },
+        bags: [...p.bags],
+        money: p.money,
+        talentPoints: p.talentPoints, talents: [...p.talents],
+        inCombat: p.inCombat, dead: p.dead,
+        eating: p.eating, drinking: p.drinking,
+      },
+      casting: p.casting ? { spellId: p.casting.spell.id, name: p.casting.spell.name, icon: p.casting.spell.icon, start: p.casting.start, duration: p.casting.duration } : null,
+      cooldowns: { ...p.cooldowns },
+      gcdUntil: p.gcdUntil,
+    });
+    this.syncTarget();
+  }
+
+  syncTarget() {
+    const t = this.target;
+    if (!t) { useStore.setState({ target: null }); return; }
+    useStore.setState({
+      target: {
+        id: t.id, name: t.name || t.tpl?.name,
+        level: t.tpl?.level ?? this.player.level,
+        hp: t.hp !== undefined ? Math.round(t.hp) : null,
+        maxHp: t.maxHp ?? null,
+        hostile: !!t.hostile, elite: !!t.elite, dead: !!t.dead,
+        cls: t.cls,
+      },
+    });
+  }
+
+  // ---------- main loop ----------
+  update(dt, t) {
+    if (!this._started) return;
+    const p = this.player;
+
+    // Camera look.
+    const look = this.input.consumeLook();
+    if (this.input.rmb || this.input.pointerLocked) this.cameraRig.applyLook(look.dx, look.dy, 0);
+    if (look.wheel) this.cameraRig.applyLook(0, 0, look.wheel);
+
+    p.update(dt, t);
+    for (const mob of this.mobs.values()) mob.update(dt, t);
+    for (const npc of this.npcs.values()) npc.update(dt, t);
+    for (const rp of this.remotePlayers.values()) rp.update(dt, t);
+    this.floatingText.update(dt);
+    this.spellFX.update(dt, (tracked) => tracked.dead ? null : tracked.pos.clone().add(new THREE.Vector3(0, tracked.height * 0.6, 0)));
+    this.world.setShadowTarget(p.pos);
+    this.world.update(dt, t);
+    this.cameraRig.update(p.pos, dt, this.world.colliders);
+
+    // Zone changes.
+    const zone = this.world.zoneAt(p.pos);
+    if (zone !== this._zone) {
+      this._zone = zone;
+      const names = { town: 'Dawnshire Abbey', vale: 'Dawnshire Vale', emberwild: 'The Emberwild' };
+      useStore.setState({ zoneName: names[zone], zoneToast: Date.now() });
+      this.audio.setZone(zone === 'town' ? 'town' : zone);
+    }
+
+    // Explore objectives, throttled.
+    if (!this._exploreT || t - this._exploreT > 0.5) {
+      this._exploreT = t;
+      this.checkExploreObjectives();
+    }
+
+    // Ambient one-shots: abbey bell in town, birdsong in the vale.
+    if (!this._ambientT || t > this._ambientT) {
+      if (this._zone === 'town') {
+        this.audio.play('bell');
+        this._ambientT = t + 18 + Math.random() * 14;
+      } else if (this._zone === 'vale') {
+        this.audio.play('bird');
+        this._ambientT = t + 4 + Math.random() * 7;
+      } else {
+        this._ambientT = t + 10;
+      }
+    }
+
+    // Network move send.
+    if (this.net?.connected) {
+      this.net.sendMove([+p.pos.x.toFixed(2), +p.pos.y.toFixed(2), +p.pos.z.toFixed(2)], +p.group.rotation.y.toFixed(2), p.moving, p.speed);
+    }
+
+    this.syncStore(false);
+  }
+
+  // Nameplate projection data for the React overlay.
+  getNameplates() {
+    const cam = this.engine.camera;
+    const out = [];
+    const w = window.innerWidth, h = window.innerHeight;
+    const v = new THREE.Vector3();
+    const push = (id, pos, height, data) => {
+      v.copy(pos);
+      v.y += height + 0.5;
+      const dist = cam.position.distanceTo(v);
+      if (dist > 55) return;
+      v.project(cam);
+      if (v.z > 1 || v.x < -1.05 || v.x > 1.05 || v.y < -1.05 || v.y > 1.05) return;
+      out.push({
+        id,
+        x: (v.x * 0.5 + 0.5) * w,
+        y: (-v.y * 0.5 + 0.5) * h,
+        ...data,
+      });
+    };
+    for (const mob of this.mobs.values()) {
+      if (mob.dead) continue;
+      const targeted = this.target === mob;
+      push(`m${mob.id}`, mob.pos, mob.height, {
+        name: mob.tpl.name, level: mob.tpl.level, kind: 'mob',
+        hp: mob.hp / mob.maxHp, elite: mob.elite, targeted,
+        aggro: mob.aggroed,
+      });
+    }
+    for (const npc of this.npcs.values()) {
+      push(`n${npc.id}`, npc.pos, npc.model.height, { name: npc.name, kind: 'npc', targeted: this.target === npc });
+    }
+    for (const rp of this.remotePlayers.values()) {
+      push(`p${rp.id}`, rp.pos, rp.height, { name: rp.name, kind: 'player', targeted: this.target === rp, cls: rp.cls });
+    }
+    return out;
+  }
+}
+
+let _game = null;
+export function createGame(canvas) {
+  _game = new Game(canvas);
+  if (typeof window !== 'undefined') window.__game = _game;
+  return _game;
+}
+export function getGame() { return _game; }

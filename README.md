@@ -1,0 +1,55 @@
+# EMBERFALL — A Classic Realm
+
+A WoW-classic-style MMORPG in the browser: React 19 + Three.js + zustand client,
+Node ws multiplayer server. All art and audio are procedural — zero asset files.
+
+## Run it
+
+```bash
+npm install
+npm run server   # multiplayer realm on ws://localhost:8791 (optional but recommended)
+npm run dev      # client on http://localhost:5173
+```
+
+Open the URL in multiple browser windows to play together. If the server isn't
+running, the game falls back to solo mode automatically. **Progress saves
+automatically to your browser** — use "Continue" on the character screen.
+
+## Tests (headless, Playwright)
+
+```bash
+node scripts/playtest.mjs      # UI walkthrough: create, walk, fight, loot, quest accept, windows
+node scripts/questchain.mjs    # 26 assertions: full quest chain, gate, Emberwild, save/reload persistence
+node scripts/multiplayer.mjs   # 9 assertions: two clients, move relay, chat dedup, shared mob HP
+```
+
+## The game
+
+- Pick Warrior, Mage, or Priest. Spawn in **Dawnshire Abbey**.
+- Quest chain (Northshire-style): wolves → pelts → gnawrats → Chief Whiskerfang
+  → report to the North Gate → into **The Emberwild** and Karhold Keep.
+- Classic combat: auto-attack, GCD, cast bars, mana/rage, eating/drinking.
+- Loot with rarities (poor → epic), vendors, bags, equipment, talents at 10.
+- See `docs/GAME_DESIGN.md` for the full design and
+  `docs/THREEJS_DETAIL_TECHNIQUES.md` for the graphics techniques.
+
+## Controls
+
+| Key | Action |
+|---|---|
+| WASD | Move |
+| Hold RMB | Steer camera / character |
+| Wheel | Zoom |
+| Space | Jump |
+| LMB / Tab | Target (Tab also starts auto-attack) |
+| F | Toggle auto-attack |
+| 1–0 | Cast action bar spells |
+| E | Interact / loot |
+| B C L N H | Bags / Character / Quests / Talents / Help |
+| Enter | Chat (`/who`, `/help`) |
+
+## Multiplayer model
+
+The server (`server/index.js`) is authoritative for the player roster, chat,
+and mob HP/respawn. Movement and AI are client-simulated and relayed — a
+deliberate co-op trust model, classic private-server style.

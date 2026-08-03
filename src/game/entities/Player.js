@@ -1,0 +1,691 @@
+// Player entity: movement, stats, resources, casting, buffs, XP, death.
+
+import * as THREE from 'three';
+import { buildHumanoid } from './models.js';
+import { buildWeaponMesh } from '../engine/materials.js';
+import { CLASSES, SPELLS, xpToNext, spellsKnownAt, baseTalentState, TALENTS } from '../data/classes.js';
+import { ITEM_TEMPLATES } from '../data/items.js';
+
+const WALK_SPEED = 4.4;
+const RUN_SPEED = 6.2;
+const TURN_RATE = 12;
+const GCD = 1.5;
+
+export class Player {
+  constructor(game, name, cls) {
+    this.game = game;
+    this.name = name;
+    this.cls = cls;
+    this.classDef = CLASSES[cls];
+    this.level = 1;
+    this.xp = 0;
+    this.money = 4;
+    this.dead = false;
+    this.inCombat = false;
+    this._combatTimer = 0;
+
+    this.equipment = { head: null, chest: null, legs: null, feet: null, weapon: null, offhand: null, trinket: null };
+    this.bags = new Array(16).fill(null);
+    this.spells = spellsKnownAt(cls, 1).map((s) => s.id);
+    this.actionBar = new Array(10).fill(null);
+    this.spells.forEach((id, i) => { this.actionBar[i] = id; });
+    this.talentPoints = 0;
+    this.talents = [];
+    this.buffs = [];   // { id, name, icon, until, stat, mult, shield? }
+    this.casting = null; // { spell, start, duration, target }
+    this.gcdUntil = 0;
+    this.cooldowns = {}; // spellId -> readyAt
+    this.attackTimer = 0;
+    this.swingAnim = 0;
+    this.eating = false;
+    this.drinking = false;
+    this.stunUntil = 0;
+    this.velocityY = 0;
+    this.grounded = true;
+    this.moving = false;
+    this.speed = 0;
+
+    // Starter gear.
+    const starterWeapon = { warrior: 'wornSword', mage: 'wornStaff', priest: 'wornMace' }[cls];
+    this.equipment.weapon = { ...ITEM_TEMPLATES[starterWeapon], uid: 9001, count: 1 };
+    this.equipment.chest = { ...ITEM_TEMPLATES.clothVest, uid: 9002, count: 1 };
+    this.equipment.legs = { ...ITEM_TEMPLATES.clothPants, uid: 9003, count: 1 };
+    this.equipment.feet = { ...ITEM_TEMPLATES.clothShoes, uid: 9004, count: 1 };
+
+    this.recalcStats();
+    this.hp = this.maxHp;
+    this.resource = this.classDef.resource === 'rage' ? 0 : this.maxResource;
+
+    this.model = buildHumanoid(cls);
+    this.group = this.model.group;
+    this.group.position.set(0, 0, 10);
+    this.group.rotation.y = Math.PI; // face the abbey/camera
+    game.engine.scene.add(this.group);
+    this.weaponMesh = null;
+    this._equipWeaponVisual();
+  }
+
+  get pos() { return this.group.position; }
+  get height() { return this.model.height; }
+  get resourceName() { return this.classDef.resource === 'rage' ? 'Rage' : 'Mana'; }
+
+  talentState() {
+    const s = baseTalentState();
+    for (const tid of this.talents) {
+      const t = TALENTS[this.cls].find((x) => x.id === tid);
+      t?.apply(s);
+    }
+    return s;
+  }
+
+  recalcStats() {
+    const ts = this.talentState();
+    const base = this.classDef.baseStats;
+    const lvl = this.level - 1;
+    const stats = {
+      str: base.str + lvl * 2,
+      agi: base.agi + lvl * 1.5,
+      int: Math.round((base.int + lvl * 2) * (1 + ts.intMult)),
+      sta: Math.round((base.sta + lvl * 2) * (1 + ts.staMult)),
+      spi: Math.round((base.spi + lvl * 1.5) * (1 + ts.spiMult)),
+    };
+    let armor = 0;
+    for (const slot of Object.keys(this.equipment)) {
+      const it = this.equipment[slot];
+      if (!it) continue;
+      armor += it.stats.armor || 0;
+      for (const k of ['str', 'agi', 'int', 'sta', 'spi']) stats[k] += it.stats[k] || 0;
+    }
+    this.stats = stats;
+    this.armor = armor;
+    this.ts = ts;
+    const oldMaxHp = this.maxHp;
+    this.maxHp = this.classDef.baseHp + stats.sta * this.classDef.hpPerSta + lvl * 8;
+    this.maxResource = this.classDef.resource === 'rage' ? 100 : 60 + stats.int * 12 + lvl * 6;
+    if (oldMaxHp) this.hp = Math.min(this.hp + (this.maxHp - oldMaxHp), this.maxHp);
+    this.crit = ts.crit + stats.agi * 0.001;
+    this.dodge = ts.dodge;
+  }
+
+  get weapon() { return this.equipment.weapon || { stats: { dmg: 2, speed: 2.0 }, name: 'Fists' }; }
+
+  swingDamage() {
+    const w = this.weapon;
+    const base = w.stats.dmg * (1 + this.stats.str * 0.04);
+    return base * (0.9 + Math.random() * 0.2);
+  }
+
+  spellDamage(spell) {
+    if (!spell.damage) return 0;
+    if (spell.damage.mult) return this.swingDamage() * spell.damage.mult;
+    let dmg = spell.damage.base + (spell.damage.intScale || 0) * this.stats.int;
+    if (spell.damage.school === 'fire') dmg *= 1 + this.ts.fireMult;
+    return dmg * (0.9 + Math.random() * 0.2);
+  }
+
+  spellHealAmount(spell) {
+    const h = spell.heal || spell.hot || spell.shield;
+    if (!h) return 0;
+    let amt = h.base + (h.intScale || 0) * this.stats.int;
+    if (spell.heal) amt *= 1 + this.ts.healMult;
+    if (spell.shield) amt *= 1 + this.ts.shieldMult;
+    return amt;
+  }
+
+  spellCost(spell) {
+    let c = spell.cost || 0;
+    if (spell.id === 'smite') c *= this.ts.smiteCostMult;
+    return Math.round(c);
+  }
+
+  spellCastTime(spell) {
+    let t = spell.castTime || 0;
+    if (spell.id === 'firebolt') t = Math.max(0.5, t - this.ts.fireboltHaste);
+    if (spell.id === 'heal') t = Math.max(0.5, t - this.ts.healHaste);
+    return t;
+  }
+
+  // ---- resources / regen ----
+  spendResource(spell) {
+    const cost = this.spellCost(spell);
+    if (this.classDef.resource === 'rage') {
+      if (this.resource < cost) return false;
+      this.resource -= cost;
+      return true;
+    }
+    // Clearcasting
+    if (this.ts.clearcast && this._clearcastReady) {
+      this._clearcastReady = false;
+      return true;
+    }
+    if (this.resource < cost) return false;
+    this.resource -= cost;
+    if (this.ts.clearcast && Math.random() < this.ts.clearcast) {
+      this._clearcastReady = true;
+      this.game.toastOnce('Clearcasting! Next spell is free.', 'buff');
+    }
+    return true;
+  }
+
+  gainRage(amount) {
+    if (this.classDef.resource !== 'rage') return;
+    this.resource = Math.min(100, this.resource + amount);
+  }
+
+  takeDamage(amount, source) {
+    if (this.dead) return;
+    if (Math.random() < this.dodge) {
+      this.game.floatingText.spawn(this.pos.clone().add(new THREE.Vector3(0, this.height, 0)), 'Dodge', 'miss');
+      return;
+    }
+    let dmg = amount;
+    // Shield Wall style buffs
+    for (const b of this.buffs) {
+      if (b.stat === 'damageTaken') dmg *= b.mult;
+    }
+    // Absorb shields
+    for (const b of this.buffs) {
+      if (b.absorb && b.absorb > 0) {
+        const absorbed = Math.min(b.absorb, dmg);
+        b.absorb -= absorbed;
+        dmg -= absorbed;
+      }
+    }
+    // Armor reduction (physical only — mobs are physical)
+    const reduction = this.armor / (this.armor + 40 + this.level * 20);
+    dmg = Math.max(1, Math.round(dmg * (1 - reduction)));
+
+    this.hp -= dmg;
+    this._enterCombat();
+    this.game.floatingText.spawn(this.pos.clone().add(new THREE.Vector3(0, this.height + 0.2, 0)), String(dmg), 'playerHit');
+    this.game.audio.play('hit');
+    this.game.audio.combatPulse();
+    this.eating = false;
+    this.drinking = false;
+    if (this.classDef.resource === 'rage') this.gainRage(3);
+    if (this.casting && Math.random() < 0.6) this.casting.start += 0.4 * 1000; // pushback delays the cast
+    if (this.hp <= 0) {
+      this.hp = 0;
+      this._die();
+    }
+  }
+
+  heal(amount, silent) {
+    if (this.dead) return;
+    const healed = Math.min(this.maxHp - this.hp, Math.round(amount));
+    if (healed <= 0) return;
+    this.hp += healed;
+    if (!silent) {
+      this.game.floatingText.spawn(this.pos.clone().add(new THREE.Vector3(0, this.height + 0.2, 0)), `+${healed}`, 'heal');
+      this.game.audio.play('heal');
+      this.game.spellFX?.healGlow(this.pos);
+    }
+  }
+
+  restoreMana(amount) {
+    this.resource = Math.min(this.maxResource, this.resource + Math.round(amount));
+  }
+
+  _die() {
+    this.dead = true;
+    this.casting = null;
+    this.buffs = [];
+    this.model.setDead(true);
+    this.game.onPlayerDeath();
+  }
+
+  respawn() {
+    this.dead = false;
+    this.hp = Math.round(this.maxHp * 0.5);
+    this.resource = this.classDef.resource === 'rage' ? 0 : Math.round(this.maxResource * 0.5);
+    this.group.position.set(0, this.game.world.groundHeight(0, 10), 10);
+    this.model.setDead(false);
+  }
+
+  _enterCombat() {
+    this.inCombat = true;
+    this._combatTimer = 5;
+  }
+
+  addBuff(buff) {
+    this.buffs = this.buffs.filter((b) => b.id !== buff.id);
+    this.buffs.push(buff);
+  }
+
+  gainXp(amount) {
+    if (amount <= 0 || this.dead) return;
+    this.xp += amount;
+    this.game.floatingText.spawn(this.pos.clone().add(new THREE.Vector3(0, this.height + 0.6, 0)), `+${amount} XP`, 'xp');
+    const need = xpToNext(this.level);
+    if (this.xp >= need) {
+      this.xp -= need;
+      this.level++;
+      this.recalcStats();
+      this.hp = this.maxHp;
+      if (this.classDef.resource !== 'rage') this.resource = this.maxResource;
+      if (this.level >= 10) this.talentPoints = this.level - 9;
+      this.game.onLevelUp(this.level);
+    }
+  }
+
+  learnSpellsForLevel() {
+    const known = spellsKnownAt(this.cls, this.level);
+    const fresh = known.filter((s) => !this.spells.includes(s.id));
+    for (const s of fresh) {
+      this.spells.push(s.id);
+      const empty = this.actionBar.indexOf(null);
+      if (empty >= 0) this.actionBar[empty] = s.id;
+      this.game.toastOnce(`New spell learned: ${s.icon} ${s.name}`, 'spell');
+    }
+    return fresh;
+  }
+
+  _equipWeaponVisual() {
+    if (this.weaponMesh) {
+      this.model.socket?.remove(this.weaponMesh);
+      this.weaponMesh = null;
+    }
+    if (this.model.socket && this.equipment.weapon) {
+      this.weaponMesh = buildWeaponMesh(this.equipment.weapon.id);
+      this.model.socket.add(this.weaponMesh);
+    }
+  }
+
+  equipItem(bagIndex) {
+    const item = this.bags[bagIndex];
+    if (!item || !item.slot || item.slot === 'none') return false;
+    const old = this.equipment[item.slot];
+    this.equipment[item.slot] = item;
+    this.bags[bagIndex] = old || null;
+    this.recalcStats();
+    this._equipWeaponVisual();
+    this.game.audio.play('loot');
+    return true;
+  }
+
+  unequip(slot) {
+    const item = this.equipment[slot];
+    if (!item) return;
+    const free = this.bags.indexOf(null);
+    if (free < 0) { this.game.toastOnce('Bags are full.', 'error'); return; }
+    this.bags[free] = item;
+    this.equipment[slot] = null;
+    this.recalcStats();
+    this._equipWeaponVisual();
+  }
+
+  addToBags(item) {
+    // Pre-flight capacity check: either the whole item fits or nothing is added
+    // (avoids partial inserts that duplicate or give free partial purchases).
+    const stackCap = item.stack || 1;
+    let space = 0;
+    if (item.stack) {
+      for (const b of this.bags) if (b && b.id === item.id) space += b.stack - b.count;
+    }
+    const freeSlots = this.bags.filter((b) => !b).length;
+    space += freeSlots * stackCap;
+    if (space < item.count) return false;
+
+    // Stack first.
+    if (item.stack) {
+      for (let i = 0; i < this.bags.length; i++) {
+        const b = this.bags[i];
+        if (b && b.id === item.id && b.count < b.stack) {
+          const move = Math.min(item.count, b.stack - b.count);
+          b.count += move;
+          item.count -= move;
+          if (item.count <= 0) return true;
+        }
+      }
+    }
+    while (item.count > 0) {
+      const free = this.bags.indexOf(null);
+      if (free < 0) return false;
+      const stackSize = item.stack ? Math.min(item.count, item.stack) : 1;
+      this.bags[free] = { ...item, count: stackSize };
+      item.count -= stackSize;
+      if (!item.stack) break;
+    }
+    return true;
+  }
+
+  countItem(itemId) {
+    return this.bags.reduce((n, b) => n + (b && b.id === itemId ? b.count : 0), 0);
+  }
+
+  removeItems(itemId, count) {
+    for (let i = 0; i < this.bags.length && count > 0; i++) {
+      const b = this.bags[i];
+      if (b && b.id === itemId) {
+        const take = Math.min(b.count, count);
+        b.count -= take;
+        count -= take;
+        if (b.count <= 0) this.bags[i] = null;
+      }
+    }
+  }
+
+  useItem(bagIndex) {
+    const item = this.bags[bagIndex];
+    if (!item) return;
+    if (item.slot && item.slot !== 'none') { this.equipItem(bagIndex); return; }
+    if (!item.consumable) return;
+    const c = item.consumable;
+    if (c.heal) { this.heal(c.heal); this.game.audio.play('heal'); }
+    if (c.mana) { this.restoreMana(c.mana); this.game.audio.play('holy'); }
+    if (c.eat) { this.eating = true; this.game.audio.play('eat'); this.game.toastOnce('Eating...', 'info'); }
+    if (c.drink) { this.drinking = true; this.game.audio.play('eat'); this.game.toastOnce('Drinking...', 'info'); }
+    item.count--;
+    if (item.count <= 0) this.bags[bagIndex] = null;
+  }
+
+  // ---- casting ----
+  canCast(spell, target) {
+    const now = performance.now();
+    if (this.dead || this.casting) return { ok: false, reason: 'Busy' };
+    if (now < this.gcdUntil) return { ok: false, reason: '' };
+    if ((this.cooldowns[spell.id] || 0) > now) return { ok: false, reason: 'On cooldown' };
+    if (this.classDef.resource === 'rage' ? this.resource < this.spellCost(spell) : this.resource < this.spellCost(spell) && !this._clearcastReady) {
+      return { ok: false, reason: `Not enough ${this.resourceName.toLowerCase()}` };
+    }
+    const needsHostile = !spell.selfTarget && !spell.aoe && (spell.damage || spell.dot || spell.charge || spell.root);
+    if (needsHostile) {
+      if (!target || target.dead || !target.hostile) return { ok: false, reason: 'No target' };
+      const dist = this.pos.distanceTo(target.pos);
+      if (spell.minRange && dist < spell.minRange) return { ok: false, reason: 'Too close' };
+      if (dist > spell.range) return { ok: false, reason: 'Out of range' };
+    }
+    return { ok: true };
+  }
+
+  startCast(spellId) {
+    const spell = SPELLS[spellId];
+    if (!spell || !this.spells.includes(spellId)) return;
+    const target = this.game.targetEntity;
+    const check = this.canCast(spell, target);
+    if (!check.ok) {
+      if (check.reason) this.game.toastOnce(check.reason, 'error');
+      return;
+    }
+    const castTime = this.spellCastTime(spell);
+    // Face target.
+    if (target?.hostile && !target.dead) {
+      this.group.rotation.y = Math.atan2(target.pos.x - this.pos.x, target.pos.z - this.pos.z);
+    }
+    if (castTime > 0) {
+      this.casting = { spell, start: performance.now(), duration: castTime * 1000, target };
+      this.game.audio.play(spell.damage?.school === 'fire' ? 'fire' : spell.damage?.school === 'shadow' ? 'shadow' : 'holy');
+    } else {
+      this._executeSpell(spell, target);
+    }
+  }
+
+  _executeSpell(spell, target) {
+    if (!this.spendResource(spell)) return;
+    const now = performance.now();
+    this.gcdUntil = now + GCD * 1000;
+    if (spell.cooldown) this.cooldowns[spell.id] = now + spell.cooldown * 1000;
+    this._enterCombat();
+    this.eating = false;
+    this.drinking = false;
+    this.game.net?.connected && this.game.net.sendCast(spell.id, target?.id);
+    this.swingAnim = 0.4;
+
+    const g = this.game;
+    const isCrit = Math.random() < this.crit;
+
+    if (spell.charge && target) {
+      // Dash to target.
+      const dir = new THREE.Vector3().subVectors(target.pos, this.pos);
+      dir.y = 0;
+      const dist = Math.max(0, dir.length() - 2);
+      dir.normalize();
+      this.pos.add(dir.multiplyScalar(dist));
+      this.pos.y = g.world.groundHeight(this.pos.x, this.pos.z);
+      target.stunUntil = now + (spell.stun * (this.ts.juggernaut ? 1.5 : 1)) * 1000;
+      this.gainRage(spell.generatesRage + (this.ts.juggernaut ? 10 : 0));
+      g.audio.play('charge');
+      return;
+    }
+    if (spell.blink) {
+      const dir = new THREE.Vector3(Math.sin(this.group.rotation.y), 0, Math.cos(this.group.rotation.y));
+      const nx = this.pos.x + dir.x * spell.blink;
+      const nz = this.pos.z + dir.z * spell.blink;
+      if (!g.collides(nx, nz, 0.5)) {
+        this.pos.x = nx; this.pos.z = nz;
+        this.pos.y = g.world.groundHeight(nx, nz);
+      }
+      if (this.ts.blinkShield) this.addBuff({ id: 'blinkShield', name: 'Ice Barrier', icon: '🔰', until: now + 20000, absorb: this.ts.blinkShield });
+      g.audio.play('blink');
+      return;
+    }
+    if (spell.aoe) {
+      // Frost Nova style.
+      let hits = 0;
+      for (const mob of g.mobs.values()) {
+        if (mob.dead) continue;
+        if (mob.pos.distanceTo(this.pos) <= spell.aoe) {
+          const dmg = this.spellDamage(spell);
+          mob.takeDamage(dmg * (isCrit ? 2 : 1), this, { isCrit, school: spell.damage.school });
+          if (spell.root) mob.rootUntil = now + (spell.root + this.ts.frostNovaBonus) * 1000;
+          hits++;
+        }
+      }
+      g.audio.play('frost');
+      if (hits === 0) g.toastOnce('No enemies in range.', 'error');
+      return;
+    }
+    if (spell.shield) {
+      this.addBuff({ id: 'pwShield', name: spell.name, icon: spell.icon, until: now + spell.shield.duration * 1000, absorb: this.spellHealAmount(spell) });
+      g.audio.play('holy');
+      return;
+    }
+    if (spell.heal) {
+      this.heal(this.spellHealAmount(spell));
+      return;
+    }
+    if (spell.hot) {
+      this.addBuff({ id: 'renew', name: spell.name, icon: spell.icon, until: now + spell.hot.ticks * spell.hot.interval * 1000, hot: { total: this.spellHealAmount(spell), ticks: spell.hot.ticks, interval: spell.hot.interval, next: now + spell.hot.interval * 1000 } });
+      g.audio.play('heal');
+      return;
+    }
+    if (spell.buff) {
+      this.addBuff({ id: spell.buff.id, name: spell.name, icon: spell.icon, until: now + spell.buff.duration * 1000, stat: spell.buff.stat, mult: spell.buff.mult });
+      g.audio.play('holy');
+      return;
+    }
+    if (spell.dot && target) {
+      let dotDmg;
+      if (spell.dot.mult) dotDmg = this.swingDamage() * spell.dot.mult;
+      else dotDmg = spell.dot.base + (spell.dot.intScale || 0) * this.stats.int;
+      const ticks = spell.dot.ticks + (spell.id === 'shadowWordPain' ? this.ts.swpTicks : 0);
+      target.dots.push({
+        dmg: Math.max(1, Math.round(dotDmg / ticks)), ticks,
+        interval: spell.dot.interval, next: now + spell.dot.interval * 1000,
+        source: this, school: spell.dot.school || 'physical',
+      });
+      g.audio.play(spell.dot.school === 'shadow' ? 'shadow' : 'hit');
+      return;
+    }
+    if (spell.damage && target) {
+      const school = spell.damage.school;
+      if (spell.damage.mult) {
+        // Melee instant.
+        let mult = spell.damage.mult;
+        if (spell.id === 'heroicSlash') mult += this.ts.heroicSlashMult;
+        const dmg = this.swingDamage() * mult * (isCrit ? 2 : 1);
+        target.takeDamage(dmg, this, { isCrit, school });
+        g.audio.play(school === 'physical' ? 'hit' : 'swing');
+        if (isCrit && this.ts.deepWounds) {
+          target.dots.push({ dmg: Math.max(1, Math.round(dmg * 0.2 / 3)), ticks: 3, interval: 2, next: now + 2000, source: this, school: 'physical' });
+        }
+      } else {
+        // Ranged magic: projectile, damage on arrival.
+        const dmg = this.spellDamage(spell) * (isCrit ? 2 : 1);
+        const from = this.pos.clone().add(new THREE.Vector3(0, this.height * 0.75, 0));
+        const to = target.pos.clone().add(new THREE.Vector3(0, target.height * 0.6, 0));
+        g.spellFX.fireProjectile({
+          from, to, school,
+          track: target,
+          onHit: () => {
+            if (!target.dead) target.takeDamage(dmg, this, { isCrit, school });
+          },
+        });
+        g.audio.play(school === 'fire' ? 'fire' : school === 'frost' ? 'frost' : school === 'shadow' ? 'shadow' : school === 'holy' ? 'holy' : 'fire');
+      }
+      if (spell.generatesRage) this.gainRage(spell.generatesRage);
+      return;
+    }
+    // Plain melee-instant (strike): also triggers a rage gain
+    if (spell.generatesRage) this.gainRage(spell.generatesRage);
+  }
+
+  // ---- per-frame ----
+  update(dt, t) {
+    const g = this.game;
+    const now = performance.now();
+    if (this.dead) {
+      this.model.animate({ moving: false, speed: 0, attacking: false, casting: false, dead: true, stunned: false }, dt, t);
+      return;
+    }
+
+    // Combat timer.
+    if (this.inCombat) {
+      this._combatTimer -= dt;
+      if (this._combatTimer <= 0) this.inCombat = false;
+    }
+
+    // Buffs & HoTs.
+    for (let i = this.buffs.length - 1; i >= 0; i--) {
+      const b = this.buffs[i];
+      if (b.hot && now >= b.hot.next) {
+        b.hot.next += b.hot.interval * 1000;
+        b.hot.ticks--;
+        this.heal(b.hot.total / (b.hot.ticks + 1));
+      }
+      if (now >= b.until || (b.absorb !== undefined && b.absorb <= 0)) this.buffs.splice(i, 1);
+    }
+
+    // Regen.
+    const inTown = g.world.zoneAt(this.pos) === 'town';
+    const restedMult = inTown ? 4 : 1;
+    if (this.classDef.resource === 'mana') {
+      const spiritRegen = (2 + this.stats.spi * 0.25) * (this.casting ? 0.3 : 1);
+      this.resource = Math.min(this.maxResource, this.resource + spiritRegen * restedMult * dt);
+    } else if (!this.inCombat) {
+      this.resource = Math.max(0, this.resource - 6 * dt); // rage decays
+    }
+    if (!this.inCombat) this.hp = Math.min(this.maxHp, this.hp + (1 + this.level * 0.4) * restedMult * dt);
+    if (this.eating) this.hp = Math.min(this.maxHp, this.hp + this.maxHp * 0.08 * dt);
+    if (this.drinking && this.classDef.resource === 'mana') this.resource = Math.min(this.maxResource, this.resource + this.maxResource * 0.08 * dt);
+
+    // Complete cast.
+    if (this.casting) {
+      const c = this.casting;
+      if (now - c.start >= c.duration) {
+        this.casting = null;
+        if (c.target && c.target.dead && !c.spell.selfTarget) {
+          g.toastOnce('Target is dead.', 'error');
+        } else {
+          this._executeSpell(c.spell, c.target);
+        }
+      }
+    }
+
+    // ---- movement ----
+    const input = g.input;
+    const stunned = now < this.stunUntil;
+    let moveX = 0, moveZ = 0;
+    if (!stunned) {
+      if (input.down('KeyW')) moveZ += 1;
+      if (input.down('KeyS')) moveZ -= 1;
+      if (input.down('KeyA')) moveX += 1;
+      if (input.down('KeyD')) moveX -= 1;
+    }
+    const isMoving = (moveX !== 0 || moveZ !== 0);
+    this.moving = isMoving;
+    this.speed = isMoving ? RUN_SPEED : 0;
+
+    if (isMoving) {
+      this.eating = false;
+      this.drinking = false;
+      // Camera-relative movement (camera forward = -(sin yaw, cos yaw)).
+      const yaw = g.cameraRig.yaw;
+      const sin = Math.sin(yaw), cos = Math.cos(yaw);
+      const wx = -moveZ * sin - moveX * cos;
+      const wz = -moveZ * cos + moveX * sin;
+      const wantYaw = Math.atan2(wx, wz);
+      // When RMB held, strafing keeps facing camera direction.
+      if (input.rmb) {
+        this.group.rotation.y = yaw + Math.PI;
+        if (moveZ < 0) { /* backpedal slower */ }
+      } else {
+        let diff = wantYaw - this.group.rotation.y;
+        while (diff > Math.PI) diff -= Math.PI * 2;
+        while (diff < -Math.PI) diff += Math.PI * 2;
+        this.group.rotation.y += diff * Math.min(1, TURN_RATE * dt);
+      }
+      const spd = input.rmb && moveZ < 0 ? WALK_SPEED * 0.6 : RUN_SPEED;
+      const fwd = new THREE.Vector3(Math.sin(this.group.rotation.y), 0, Math.cos(this.group.rotation.y));
+      let step;
+      if (input.rmb) {
+        step = new THREE.Vector3(wx, 0, wz).normalize().multiplyScalar(spd * dt);
+      } else {
+        step = fwd.multiplyScalar(spd * dt);
+      }
+      const nx = this.pos.x + step.x;
+      const nz = this.pos.z + step.z;
+      // Axis-separated sliding: try full step, then each axis alone.
+      if (!g.collides(nx, nz, 0.45, this.pos.x, this.pos.z)) {
+        this.pos.x = THREE.MathUtils.clamp(nx, -170, 170);
+        this.pos.z = THREE.MathUtils.clamp(nz, -555, 20);
+      } else if (!g.collides(nx, this.pos.z, 0.45, this.pos.x, this.pos.z)) {
+        this.pos.x = THREE.MathUtils.clamp(nx, -170, 170);
+      } else if (!g.collides(this.pos.x, nz, 0.45, this.pos.x, this.pos.z)) {
+        this.pos.z = THREE.MathUtils.clamp(nz, -555, 20);
+      }
+      // Cancel cast on move (classic).
+      if (this.casting && !this.casting.spell.channel) this.casting = null;
+    }
+
+    // Jump / gravity.
+    const groundY = g.world.groundHeight(this.pos.x, this.pos.z);
+    if (input.down('Space') && this.grounded && !stunned) {
+      this.velocityY = 5.2;
+      this.grounded = false;
+    }
+    if (!this.grounded) {
+      this.velocityY -= 14 * dt;
+      this.pos.y += this.velocityY * dt;
+      if (this.pos.y <= groundY) { this.pos.y = groundY; this.grounded = true; this.velocityY = 0; }
+    } else {
+      this.pos.y = THREE.MathUtils.lerp(this.pos.y, groundY, Math.min(1, 20 * dt));
+    }
+
+    // Auto-attack.
+    this.attackTimer -= dt;
+    this.swingAnim = Math.max(0, this.swingAnim - dt);
+    const target = g.targetEntity;
+    let attacking = this.swingAnim > 0;
+    if (g.autoAttack && target?.hostile && !target.dead && this.pos.distanceTo(target.pos) <= 3 && !this.casting) {
+      if (this.attackTimer <= 0) {
+        this.attackTimer = this.weapon.stats.speed || 2.0;
+        this.swingAnim = 0.4;
+        attacking = true;
+        const isCrit = Math.random() < this.crit;
+        const dmg = this.swingDamage() * (isCrit ? 2 : 1);
+        target.takeDamage(dmg, this, { isCrit });
+        this.gainRage(6);
+        g.audio.play('swing');
+        this._enterCombat();
+        g.net?.connected && g.net.sendSwing();
+      }
+    }
+
+    this.model.animate({
+      moving: isMoving, speed: this.speed,
+      attacking, casting: !!this.casting,
+      dead: false, stunned,
+    }, dt, t);
+  }
+}

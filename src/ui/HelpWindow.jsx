@@ -1,0 +1,36 @@
+import { useStore } from '../state/store.js'
+import { Panel } from './primitives.jsx'
+
+const CONTROLS = [
+  ['WASD', 'Move'],
+  ['Right mouse (hold)', 'Steer / look'],
+  ['Mouse wheel', 'Zoom camera'],
+  ['Space', 'Jump'],
+  ['Left mouse / Tab', 'Target enemy'],
+  ['F', 'Toggle auto-attack'],
+  ['1 – 0', 'Cast action bar spells'],
+  ['E', 'Interact / loot'],
+  ['B', 'Toggle bags'],
+  ['C', 'Toggle character panel'],
+  ['L', 'Toggle quest log'],
+  ['N', 'Toggle talents'],
+  ['H', 'Toggle this help'],
+  ['Enter', 'Open chat'],
+  ['/who, /help', 'Chat commands'],
+]
+
+export default function HelpWindow() {
+  const open = useStore((s) => s.windows.help)
+  const closeWindow = useStore((s) => s.closeWindow)
+  if (!open) return null
+  return (
+    <Panel title="Help — Controls" className="help-window" onClose={() => closeWindow('help')}>
+      {CONTROLS.map(([key, desc]) => (
+        <div className="help-row" key={key}>
+          <span className="help-key">{key}</span>
+          <span className="help-desc">{desc}</span>
+        </div>
+      ))}
+    </Panel>
+  )
+}

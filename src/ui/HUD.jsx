@@ -1,0 +1,60 @@
+import PlayerFrame from './PlayerFrame.jsx'
+import TargetFrame from './TargetFrame.jsx'
+import XpBar from './XpBar.jsx'
+import ActionBar from './ActionBar.jsx'
+import CastBar from './CastBar.jsx'
+import ChatBox from './ChatBox.jsx'
+import MenuBar from './MenuBar.jsx'
+import ZoneBanner from './ZoneBanner.jsx'
+import Toasts from './Toasts.jsx'
+import Nameplates from './Nameplates.jsx'
+import LootWindow from './LootWindow.jsx'
+import VendorWindow from './VendorWindow.jsx'
+import DialogWindow from './DialogWindow.jsx'
+import QuestLog from './QuestLog.jsx'
+import Bags from './Bags.jsx'
+import CharacterWindow from './CharacterWindow.jsx'
+import TalentsWindow from './TalentsWindow.jsx'
+import DeathOverlay from './DeathOverlay.jsx'
+import HelpWindow from './HelpWindow.jsx'
+import QuestTracker from './QuestTracker.jsx'
+
+export default function HUD() {
+  return (
+    <>
+      {/* z-5: nameplates sit under the HUD chrome */}
+      <Nameplates />
+      {/* z-10: HUD root is click-through; interactive children re-enable events */}
+      <div className="hud">
+        <div className="hud-top-left">
+          <PlayerFrame />
+          <TargetFrame />
+        </div>
+        <ChatBox />
+        <div className="hud-bottom-center">
+          <CastBar />
+          <XpBar />
+          <ActionBar />
+        </div>
+        <MenuBar />
+        <QuestTracker />
+      </div>
+      {/* z-20: windows */}
+      <div className="window-layer">
+        <LootWindow />
+        <VendorWindow />
+        <DialogWindow />
+        <QuestLog />
+        <Bags />
+        <CharacterWindow />
+        <TalentsWindow />
+        <HelpWindow />
+      </div>
+      {/* z-30: notifications */}
+      <ZoneBanner />
+      <Toasts />
+      {/* z-40: death */}
+      <DeathOverlay />
+    </>
+  )
+}

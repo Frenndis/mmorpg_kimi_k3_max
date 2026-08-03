@@ -1,0 +1,79 @@
+// Shared UI helpers: money formatting, item icons, stat lines.
+import { RARITY } from '../game/data/items.js'
+
+// Money is stored in copper: 100c = 1s, 100s = 1g.
+export function formatMoney(copper) {
+  const c = Math.max(0, Math.floor(copper || 0))
+  const g = Math.floor(c / 10000)
+  const s = Math.floor((c % 10000) / 100)
+  const rest = c % 100
+  if (g > 0) return `${g}g ${s}s`
+  if (s > 0) return `${s}s ${rest}c`
+  return `${rest}c`
+}
+
+const ICON_RULES = [
+  [/sword|blade|shiv/i, '🗡️'],
+  [/staff/i, '🪄'],
+  [/mace/i, '🔨'],
+  [/bow/i, '🏹'],
+  [/vest|chest/i, '👕'],
+  [/robe/i, '🥋'],
+  [/legs|pants|leggings/i, '👖'],
+  [/boots|treads|shoes|feet/i, '🥾'],
+  [/cap|cowl|helm|hood|hat/i, '🪖'],
+  [/signet|trinket|heart|charm/i, '📿'],
+  [/bread/i, '🍞'],
+  [/water/i, '💧'],
+  [/potion/i, '🧪'],
+  [/pelt|fur|orders|ear|scroll/i, '📜'],
+  [/tail|fang|bone/i, '🦴'],
+  [/ember|wool|yarn/i, '🧶'],
+]
+
+export function itemIcon(item) {
+  if (!item) return ''
+  for (const [re, icon] of ICON_RULES) {
+    if (re.test(item.id) || re.test(item.name)) return icon
+  }
+  if (item.consumable) return '🧪'
+  if (item.questItem) return '📜'
+  if (item.slot && item.slot !== 'none') return '🎽'
+  return '❔'
+}
+
+export function rarityColor(item) {
+  return (RARITY[item?.rarity] || RARITY.common).color
+}
+
+const STAT_NAMES = {
+  str: 'Strength', agi: 'Agility', int: 'Intellect', sta: 'Stamina', spi: 'Spirit',
+}
+
+const SLOT_NAMES = {
+  head: 'Head', chest: 'Chest', legs: 'Legs', feet: 'Feet',
+  weapon: 'Weapon', offhand: 'Off Hand', trinket: 'Trinket',
+}
+
+export function slotName(slot) {
+  return SLOT_NAMES[slot] || null
+}
+
+// Tooltip stat lines for an item instance/template.
+export function statLines(item) {
+  const lines = []
+  const st = item.stats || {}
+  if (st.dmg) lines.push(`${st.dmg} Damage${st.speed ? `   Speed ${st.speed.toFixed(1)}` : ''}`)
+  if (st.armor) lines.push(`${st.armor} Armor`)
+  for (const k of ['str', 'agi', 'int', 'sta', 'spi']) {
+    if (st[k]) lines.push(`+${st[k]} ${STAT_NAMES[k]}`)
+  }
+  const c = item.consumable
+  if (c) {
+    if (c.eat) lines.push(`Use: Restores ${c.eat} health while eating.`)
+    if (c.drink) lines.push(`Use: Restores ${c.drink} mana while drinking.`)
+    if (c.heal) lines.push(`Use: Instantly restores ${c.heal} health.`)
+    if (c.mana) lines.push(`Use: Instantly restores ${c.mana} mana.`)
+  }
+  return lines
+}

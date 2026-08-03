@@ -1,0 +1,868 @@
+/* Emberfall UI — classic WoW vibe. Georgia serif, near-black panels, gold trim. */
+
+.app-root {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  background: #06070a;
+  font-family: Georgia, 'Times New Roman', Times, serif;
+}
+
+#game-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  z-index: 0;
+}
+
+/* ---------- generic layer rules ---------- */
+.hud {
+  position: absolute;
+  inset: 0;
+  z-index: 10;
+  pointer-events: none; /* clicks pass through to the 3D canvas */
+}
+.hud button,
+.hud input,
+.hud .chat-box {
+  pointer-events: auto;
+}
+.window-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  pointer-events: none;
+}
+.window-layer .panel,
+.window-layer .item-tooltip {
+  pointer-events: auto;
+}
+
+/* ---------- primitives ---------- */
+.panel {
+  position: absolute;
+  background: #0d0f14ee;
+  border: 1px solid #8a6d3b;
+  border-radius: 4px;
+  box-shadow: inset 0 0 12px rgba(0, 0, 0, 0.6), 0 4px 18px rgba(0, 0, 0, 0.5);
+  color: #fff;
+  min-width: 220px;
+  max-width: 460px;
+}
+.panel-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 10px;
+  border-bottom: 1px solid #8a6d3b66;
+}
+.panel-title {
+  color: #ffd100;
+  font-size: 15px;
+  letter-spacing: 0.5px;
+}
+.panel-close {
+  background: none;
+  border: none;
+  color: #c8aa64;
+  cursor: pointer;
+  font-size: 13px;
+  font-family: inherit;
+}
+.panel-close:hover { color: #ffd100; }
+.panel-body { padding: 10px; }
+
+.bar {
+  position: relative;
+  height: 14px;
+  background: #10131a;
+  border: 1px solid #000;
+  border-radius: 2px;
+  overflow: hidden;
+}
+.bar-fill {
+  height: 100%;
+  transition: width 120ms linear;
+}
+.bar-hp .bar-fill { background: linear-gradient(#5cb85c, #2e7d32); }
+.bar-mana .bar-fill { background: linear-gradient(#4a90d9, #1f4e8c); }
+.bar-rage .bar-fill { background: linear-gradient(#a02c2c, #5c1414); }
+.bar-xp .bar-fill { background: linear-gradient(#9b59d0, #5b2d8a); }
+.bar-cast .bar-fill { background: linear-gradient(#e8c46a, #a8842f); transition: none; }
+.bar-text {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 10px;
+  color: #fff;
+  text-shadow: 0 1px 2px #000;
+  pointer-events: none;
+  white-space: nowrap;
+}
+
+.game-button {
+  background: #181c26;
+  border: 1px solid #8a6d3b;
+  border-radius: 4px;
+  color: #e8dcc0;
+  font-family: inherit;
+  font-size: 14px;
+  padding: 6px 18px;
+  cursor: pointer;
+}
+.game-button:hover:not(:disabled) {
+  border-color: #c8aa64;
+  color: #ffd100;
+  background: #20242f;
+}
+.game-button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.elite-mark { color: #ffd100; }
+
+/* ---------- character select ---------- */
+.char-select {
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background:
+    radial-gradient(ellipse at 50% 30%, rgba(200, 120, 40, 0.12), transparent 60%),
+    #06070add;
+  pointer-events: auto;
+}
+.cs-inner {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 18px;
+  max-width: 780px;
+  padding: 30px;
+}
+.cs-title {
+  margin: 0;
+  font-size: 64px;
+  letter-spacing: 10px;
+  color: #ffd100;
+  text-shadow: 0 0 24px rgba(255, 209, 0, 0.35), 0 2px 4px #000;
+  font-weight: normal;
+}
+.cs-tagline {
+  color: #c8aa64;
+  font-style: italic;
+  letter-spacing: 3px;
+  margin-top: -12px;
+}
+.cs-name-row { display: flex; flex-direction: column; gap: 6px; align-items: center; }
+.cs-label { color: #c8aa64; font-size: 13px; letter-spacing: 1px; }
+.cs-name-input {
+  background: #0d0f14;
+  border: 1px solid #8a6d3b;
+  border-radius: 4px;
+  color: #fff;
+  font-family: inherit;
+  font-size: 18px;
+  padding: 8px 14px;
+  text-align: center;
+  width: 260px;
+  outline: none;
+}
+.cs-name-input:focus { border-color: #c8aa64; }
+.cs-classes { display: flex; gap: 16px; }
+.cs-class-card {
+  width: 220px;
+  background: #0d0f14ee;
+  border: 1px solid #8a6d3b;
+  border-radius: 4px;
+  padding: 14px;
+  cursor: pointer;
+  color: #ddd;
+  font-family: inherit;
+  text-align: left;
+  box-shadow: inset 0 0 12px rgba(0, 0, 0, 0.6);
+}
+.cs-class-card:hover { border-color: #c8aa64; }
+.cs-class-card.selected {
+  border-color: var(--class-color);
+  box-shadow: 0 0 16px var(--class-color), inset 0 0 12px rgba(0, 0, 0, 0.6);
+}
+.cs-class-name { font-size: 20px; margin-bottom: 6px; }
+.cs-class-desc { font-size: 12px; color: #bbb; min-height: 48px; }
+.cs-class-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  font-size: 11px;
+  color: #999;
+  margin-top: 8px;
+}
+.cs-class-resource { font-size: 11px; color: #c8aa64; margin-top: 6px; font-style: italic; }
+.cs-enter { font-size: 20px; padding: 10px 44px; }
+.cs-note { font-size: 11px; color: #777; font-style: italic; }
+
+/* ---------- unit frames ---------- */
+.hud-top-left {
+  position: absolute;
+  top: 14px;
+  left: 14px;
+  display: flex;
+  gap: 14px;
+  align-items: flex-start;
+}
+.unit-frame {
+  display: flex;
+  gap: 8px;
+  background: #0d0f14cc;
+  border: 1px solid #8a6d3b;
+  border-radius: 4px;
+  padding: 8px;
+  box-shadow: inset 0 0 10px rgba(0, 0, 0, 0.55);
+}
+.unit-frame-bars {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: 190px;
+}
+.portrait {
+  position: relative;
+  width: 52px;
+  height: 52px;
+  border-radius: 50%;
+  border: 2px solid #8a6d3b;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 24px;
+  color: #06070a;
+  font-weight: bold;
+  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.35);
+  flex-shrink: 0;
+}
+.portrait-level {
+  position: absolute;
+  bottom: -4px;
+  right: -4px;
+  background: #0d0f14;
+  border: 1px solid #8a6d3b;
+  border-radius: 50%;
+  color: #ffd100;
+  font-size: 10px;
+  width: 18px;
+  height: 18px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.unit-name { font-size: 13px; color: #fff; text-shadow: 0 1px 2px #000; }
+.unit-level { color: #c8aa64; font-size: 11px; }
+.eat-drink {
+  display: flex;
+  gap: 10px;
+  font-size: 11px;
+  color: #e8c46a;
+  font-style: italic;
+}
+.buff-row { display: flex; gap: 4px; flex-wrap: wrap; }
+.buff-icon {
+  position: relative;
+  font-size: 15px;
+  border: 1px solid #8a6d3b;
+  border-radius: 3px;
+  background: #10131a;
+  padding: 1px 3px;
+}
+.buff-time {
+  position: absolute;
+  bottom: -6px;
+  right: -3px;
+  font-size: 9px;
+  color: #fff;
+  text-shadow: 0 1px 2px #000;
+}
+.target-dead {
+  color: #999;
+  font-style: italic;
+  font-size: 13px;
+  padding: 4px 0;
+}
+
+/* ---------- bottom center: xp / action bar / cast bar ---------- */
+.hud-bottom-center {
+  position: absolute;
+  bottom: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+.xp-bar { width: 460px; }
+.xp-bar .bar { height: 8px; }
+.xp-bar .bar-text { font-size: 8px; opacity: 0.85; }
+
+.action-bar { display: flex; gap: 4px; align-items: center; }
+.action-slot {
+  position: relative;
+  width: 44px;
+  height: 44px;
+  background: #0d0f14ee;
+  border: 1px solid #8a6d3b;
+  border-radius: 4px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: inset 0 0 8px rgba(0, 0, 0, 0.6);
+  padding: 0;
+}
+.action-slot:hover { border-color: #c8aa64; }
+.action-slot.empty { border-color: #8a6d3b55; cursor: default; background: #0d0f1488; }
+.action-slot.unknown .slot-icon { filter: grayscale(1) brightness(0.5); }
+.action-slot.no-resource .slot-icon { filter: sepia(1) hue-rotate(180deg) saturate(3) brightness(0.8); }
+.action-slot.gcd .slot-icon { opacity: 0.55; }
+.slot-icon { font-size: 22px; line-height: 1; pointer-events: none; }
+.slot-key {
+  position: absolute;
+  top: 1px;
+  right: 3px;
+  font-size: 9px;
+  color: #c8aa64;
+  text-shadow: 0 1px 2px #000;
+  pointer-events: none;
+}
+.cd-overlay {
+  position: absolute;
+  inset: 0;
+  border-radius: 3px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+}
+.cd-text {
+  color: #fff;
+  font-size: 15px;
+  text-shadow: 0 1px 3px #000;
+}
+.autoattack-flag {
+  margin-left: 8px;
+  width: 22px;
+  height: 22px;
+  border: 1px solid #8a6d3b66;
+  border-radius: 3px;
+  color: #8a6d3b;
+  font-size: 11px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.autoattack-flag.on {
+  color: #ffd100;
+  border-color: #c8aa64;
+  box-shadow: 0 0 8px rgba(255, 209, 0, 0.4);
+}
+
+.cast-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: #0d0f14cc;
+  border: 1px solid #8a6d3b;
+  border-radius: 4px;
+  padding: 5px 10px;
+  width: 320px;
+}
+.cast-icon { font-size: 20px; }
+.cast-body { flex: 1; display: flex; flex-direction: column; gap: 3px; }
+.cast-name { font-size: 12px; color: #e8c46a; }
+
+/* ---------- chat ---------- */
+.chat-box {
+  position: absolute;
+  left: 14px;
+  bottom: 14px;
+  width: 360px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.chat-list {
+  max-height: 180px;
+  overflow-y: auto;
+  background: #0d0f1488;
+  border: 1px solid #8a6d3b44;
+  border-radius: 4px;
+  padding: 6px 8px;
+  font-size: 12px;
+  line-height: 1.45;
+  scrollbar-width: thin;
+}
+.chat-line { text-shadow: 0 1px 2px #000; word-wrap: break-word; }
+.chat-say { color: #fff; }
+.chat-sys { color: #ffd100; }
+.chat-quest { color: #e8a33d; }
+.chat-loot { color: #6fdc73; }
+.chat-loot .chat-from { color: #e08fd0; }
+.chat-from { color: #9ecbff; }
+.chat-input {
+  background: #0d0f14ee;
+  border: 1px solid #8a6d3b;
+  border-radius: 4px;
+  color: #fff;
+  font-family: inherit;
+  font-size: 13px;
+  padding: 6px 10px;
+  outline: none;
+}
+
+/* ---------- menu bar ---------- */
+.menu-bar {
+  position: absolute;
+  right: 14px;
+  bottom: 14px;
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+.menu-button {
+  background: #0d0f14ee;
+  border: 1px solid #8a6d3b;
+  border-radius: 4px;
+  color: #e8dcc0;
+  font-family: inherit;
+  font-size: 12px;
+  padding: 6px 10px;
+  cursor: pointer;
+}
+.menu-button:hover, .menu-button.active {
+  border-color: #c8aa64;
+  color: #ffd100;
+}
+.realm-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  display: inline-block;
+}
+.realm-dot.online { background: #4caf50; box-shadow: 0 0 6px #4caf50; }
+.realm-dot.offline { background: #c0392b; box-shadow: 0 0 6px #c0392b; }
+.realm-count { color: #c8aa64; font-size: 12px; margin-right: 4px; }
+
+/* ---------- zone banner ---------- */
+.zone-banner {
+  position: absolute;
+  top: 22%;
+  left: 0;
+  right: 0;
+  z-index: 30;
+  text-align: center;
+  font-size: 44px;
+  letter-spacing: 6px;
+  color: #ffd100;
+  text-shadow: 0 0 22px rgba(255, 209, 0, 0.45), 0 2px 6px #000;
+  pointer-events: none;
+  animation: zone-fade 3s ease-in-out forwards;
+}
+@keyframes zone-fade {
+  0% { opacity: 0; transform: scale(0.94); }
+  15% { opacity: 1; transform: scale(1); }
+  75% { opacity: 1; }
+  100% { opacity: 0; }
+}
+
+/* ---------- toasts ---------- */
+.toast-stack {
+  position: absolute;
+  top: 12%;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  align-items: center;
+  pointer-events: none;
+}
+.toast {
+  background: #0d0f14ee;
+  border: 1px solid #8a6d3b;
+  border-radius: 4px;
+  padding: 6px 16px;
+  font-size: 14px;
+  color: #fff;
+  animation: toast-in 200ms ease-out;
+}
+@keyframes toast-in {
+  from { opacity: 0; transform: translateY(-8px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.toast-error { border-color: #c0392b; color: #ff8a80; }
+.toast-level { border-color: #ffd100; color: #ffd100; }
+.toast-loot { border-color: #2e7d32; color: #6fdc73; }
+.toast-spell { border-color: #4a90d9; color: #9ecbff; }
+.toast-quest { border-color: #c8aa64; color: #ffd100; }
+
+/* ---------- nameplates ---------- */
+.nameplates {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  pointer-events: none;
+  overflow: hidden;
+}
+.nameplate {
+  position: absolute;
+  top: 0;
+  left: 0;
+  text-align: center;
+  will-change: transform;
+  min-width: 70px;
+}
+.np-name {
+  font-size: 12px;
+  text-shadow: 0 1px 3px #000, 0 0 4px #000;
+  white-space: nowrap;
+}
+.np-level {
+  font-size: 10px;
+  color: #c8aa64;
+  text-shadow: 0 1px 2px #000;
+}
+.np-hp {
+  height: 4px;
+  background: #10131a;
+  border: 1px solid #000;
+  border-radius: 2px;
+  margin-top: 2px;
+  overflow: hidden;
+}
+.np-hp-fill {
+  height: 100%;
+  width: 100%;
+  background: #c0392b;
+}
+.nameplate.aggro .np-hp-fill { background: #e8a33d; }
+.nameplate.targeted .np-name { color: #ffd100 !important; }
+.nameplate.targeted {
+  filter: brightness(1.3);
+  transform-origin: center;
+  z-index: 2;
+}
+.nameplate.targeted .np-hp { border-color: #c8aa64; height: 5px; }
+
+/* ---------- windows shared ---------- */
+.loot-window { right: 18px; bottom: 90px; width: 240px; }
+.vendor-window { left: 50%; top: 50%; transform: translate(-50%, -50%); width: 460px; max-width: 460px; }
+.dialog-window { left: 50%; top: 50%; transform: translate(-50%, -50%); width: 420px; max-width: 420px; }
+.quest-log { left: 60px; top: 80px; width: 380px; max-height: 70vh; overflow-y: auto; }
+.bags-window { right: 18px; bottom: 90px; }
+.character-window { left: 60px; top: 70px; width: 430px; max-width: 430px; }
+.talents-window { left: 50%; top: 50%; transform: translate(-50%, -50%); width: 440px; max-width: 440px; }
+.help-window { left: 50%; top: 50%; transform: translate(-50%, -50%); width: 340px; }
+
+/* ---------- loot ---------- */
+.loot-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  background: none;
+  border: none;
+  border-bottom: 1px solid #8a6d3b22;
+  padding: 5px 4px;
+  cursor: pointer;
+  font-family: inherit;
+  font-size: 13px;
+  text-align: left;
+}
+.loot-row:hover { background: #ffffff11; }
+.loot-icon { font-size: 17px; }
+.loot-name { flex: 1; }
+.loot-all { width: 100%; margin-top: 8px; }
+
+/* ---------- vendor ---------- */
+.vendor-money { color: #e8c46a; font-size: 13px; margin-bottom: 8px; }
+.vendor-columns { display: flex; gap: 14px; }
+.vendor-buy { flex: 1; }
+.vendor-sell { width: 168px; }
+.vendor-section-title {
+  color: #c8aa64;
+  font-size: 12px;
+  letter-spacing: 1px;
+  margin-bottom: 6px;
+  border-bottom: 1px solid #8a6d3b44;
+  padding-bottom: 3px;
+}
+.vendor-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  background: none;
+  border: none;
+  padding: 4px;
+  cursor: pointer;
+  font-family: inherit;
+  font-size: 13px;
+  text-align: left;
+}
+.vendor-row:hover { background: #ffffff11; }
+.vendor-price { color: #e8c46a; font-size: 12px; }
+.sell-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 36px);
+  gap: 4px;
+}
+
+/* ---------- bag slots (bags + vendor sell) ---------- */
+.bags-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 40px);
+  gap: 5px;
+}
+.bag-slot {
+  position: relative;
+  width: 40px;
+  height: 40px;
+  background: #10131a;
+  border: 1px solid #8a6d3b55;
+  border-radius: 3px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+}
+.sell-grid .bag-slot { width: 36px; height: 36px; }
+.bag-slot:hover { border-color: #c8aa64; }
+.bag-icon { font-size: 19px; pointer-events: none; }
+.bag-count {
+  position: absolute;
+  bottom: 0;
+  right: 2px;
+  font-size: 10px;
+  color: #fff;
+  text-shadow: 0 1px 2px #000;
+  pointer-events: none;
+}
+
+/* ---------- item tooltip ---------- */
+.item-tooltip {
+  position: fixed;
+  z-index: 35;
+  width: 240px;
+  background: #0d0f14f5;
+  border: 1px solid #8a6d3b;
+  border-radius: 4px;
+  padding: 8px 10px;
+  font-size: 12px;
+  pointer-events: none;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.6);
+}
+.tt-name { font-size: 14px; margin-bottom: 2px; }
+.tt-sub { color: #999; font-size: 11px; margin-bottom: 6px; }
+.tt-stat { color: #6fdc73; }
+.tt-use { color: #e8c46a; }
+.tt-price { color: #e8c46a; margin-top: 6px; }
+.tt-hint { color: #c8aa64; font-style: italic; margin-top: 4px; font-size: 11px; }
+
+/* ---------- dialog / quests ---------- */
+.dialog-greeting { font-style: italic; color: #ddd; margin: 4px 0 10px; }
+.dialog-offer {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  width: 100%;
+  background: none;
+  border: none;
+  padding: 5px 4px;
+  cursor: pointer;
+  font-family: inherit;
+  text-align: left;
+}
+.dialog-offer:hover { background: #ffffff11; }
+.offer-mark { color: #ffd100; font-weight: bold; font-size: 16px; }
+.offer-mark.complete { color: #e8c46a; }
+.offer-name { color: #fff; font-size: 14px; }
+.offer-level { color: #999; font-size: 11px; }
+.dialog-none { color: #888; font-style: italic; font-size: 13px; }
+
+.quest-detail-name { color: #ffd100; font-size: 16px; }
+.quest-detail-level { color: #999; font-size: 11px; margin-bottom: 8px; }
+.quest-text { font-size: 13px; color: #ddd; line-height: 1.5; }
+.quest-section {
+  color: #c8aa64;
+  font-size: 12px;
+  letter-spacing: 1px;
+  margin: 10px 0 4px;
+  border-bottom: 1px solid #8a6d3b44;
+  padding-bottom: 2px;
+}
+.quest-objectives { margin: 4px 0; padding-left: 20px; font-size: 13px; }
+.quest-objectives li { margin: 2px 0; }
+.obj-open { color: #fff; }
+.obj-done { color: #6fdc73; }
+.quest-rewards { font-size: 13px; color: #ddd; }
+.quest-rewards-items { display: flex; flex-direction: column; gap: 2px; margin-top: 4px; }
+.quest-reward-item { font-size: 13px; }
+.choose-one { margin-top: 6px; }
+.choose-one-item {
+  display: block;
+  width: 100%;
+  background: #10131a;
+  border: 1px solid #8a6d3b55;
+  border-radius: 3px;
+  padding: 5px 8px;
+  margin: 3px 0;
+  cursor: pointer;
+  font-family: inherit;
+  font-size: 13px;
+  text-align: left;
+}
+.choose-one-item:hover { border-color: #c8aa64; }
+.choose-one-item.selected { border-color: #ffd100; box-shadow: 0 0 8px rgba(255, 209, 0, 0.3); }
+.quest-detail-actions { display: flex; gap: 8px; margin-top: 12px; }
+
+.quest-entry { margin-bottom: 12px; }
+.quest-entry.quest-ready .quest-name { color: #6fdc73; }
+.quest-name { color: #ffd100; font-size: 14px; }
+.quest-text-small { font-style: italic; color: #999; font-size: 11px; margin: 3px 0; }
+.quest-completed { opacity: 0.55; }
+.quest-completed .quest-name { color: #999; }
+
+/* ---------- character window ---------- */
+.char-columns { display: flex; gap: 16px; }
+.paper-doll {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  align-items: center;
+  background: radial-gradient(circle at 50% 40%, #1a1e28, #0d0f14);
+  border: 1px solid #8a6d3b44;
+  border-radius: 4px;
+  padding: 12px;
+}
+.doll-row { display: flex; gap: 5px; }
+.doll-slot {
+  width: 44px;
+  height: 44px;
+  background: #10131a;
+  border: 1px solid #8a6d3b55;
+  border-radius: 3px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+}
+.doll-slot:hover { border-color: #c8aa64; }
+.doll-slot-label {
+  font-size: 8px;
+  color: #8a6d3b;
+  text-transform: uppercase;
+  pointer-events: none;
+}
+.char-stats { flex: 1; font-size: 13px; }
+.char-stats-title { font-size: 16px; }
+.char-stats-sub { color: #999; font-size: 12px; margin-bottom: 8px; }
+.stat-line { color: #ddd; margin: 2px 0; }
+.char-money { color: #e8c46a; margin-top: 8px; }
+
+/* ---------- talents ---------- */
+.talents-points { color: #ffd100; font-size: 15px; margin-bottom: 8px; }
+.talents-locked { color: #999; font-style: italic; margin-bottom: 8px; }
+.talent-tier { margin-bottom: 10px; }
+.talent-tier-name { color: #c8aa64; font-size: 11px; letter-spacing: 1px; margin-bottom: 4px; }
+.talent-row { display: flex; gap: 8px; }
+.talent-box {
+  flex: 1;
+  background: #10131a;
+  border: 1px solid #8a6d3b55;
+  border-radius: 4px;
+  padding: 8px;
+  font-family: inherit;
+  text-align: left;
+  cursor: default;
+}
+.talent-box.available { cursor: pointer; border-color: #c8aa64; }
+.talent-box.available:hover { background: #181c26; }
+.talent-box.learned { border-color: #ffd100; box-shadow: 0 0 8px rgba(255, 209, 0, 0.25); }
+.talent-name { color: #ffd100; font-size: 13px; }
+.talent-box:not(.learned):not(.available) .talent-name { color: #999; }
+.talent-desc { color: #bbb; font-size: 11px; margin: 4px 0; }
+.talent-state { color: #c8aa64; font-size: 10px; font-style: italic; }
+
+/* ---------- help ---------- */
+.help-row {
+  display: flex;
+  gap: 12px;
+  padding: 3px 0;
+  font-size: 13px;
+  border-bottom: 1px solid #8a6d3b18;
+}
+.help-key { color: #ffd100; width: 150px; flex-shrink: 0; }
+.help-desc { color: #ddd; }
+
+/* ---------- death overlay ---------- */
+.death-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 40;
+  background: rgba(5, 5, 8, 0.72);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 22px;
+  pointer-events: auto;
+}
+.death-text {
+  font-size: 42px;
+  color: #b8c4d8;
+  letter-spacing: 4px;
+  font-style: italic;
+  text-shadow: 0 0 30px rgba(150, 170, 220, 0.5);
+  animation: ghost-pulse 2.6s ease-in-out infinite;
+}
+@keyframes ghost-pulse {
+  0%, 100% { opacity: 0.65; }
+  50% { opacity: 1; }
+}
+.death-release { font-size: 17px; padding: 9px 30px; }
+
+/* Locked quest offer (level too low) */
+.dialog-offer.locked { opacity: 0.55; }
+.dialog-offer.locked .offer-mark { color: #8a8a8a; }
+
+/* Quest tracker (right side of HUD) */
+.quest-tracker {
+  position: absolute; top: 140px; right: 14px; width: 250px;
+  pointer-events: none; z-index: 10; text-align: left;
+}
+.quest-tracker-title {
+  color: #c8aa64; font-size: 13px; letter-spacing: 1px; text-transform: uppercase;
+  border-bottom: 1px solid #8a6d3b66; margin-bottom: 6px; padding-bottom: 3px;
+}
+.quest-tracker-quest { margin-bottom: 10px; }
+.quest-tracker-name { color: #ffd100; font-size: 14px; margin-bottom: 2px; }
+.quest-tracker-obj { color: #e8e4da; font-size: 12.5px; margin-left: 8px; }
+.quest-tracker-obj.done { color: #5dff6e; }
+.quest-tracker-obj .qt-dim { color: #9a958a; }
+
+/* Continue / delete-save on character select */
+.cs-continue { margin-top: 8px; }
+.cs-delete-save {
+  margin-top: 8px; background: none; border: none; color: #8a4a3a;
+  font-family: inherit; font-size: 12px; cursor: pointer; text-decoration: underline;
+}
+.cs-delete-save:hover { color: #c86a5a; }
