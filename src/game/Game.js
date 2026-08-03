@@ -200,7 +200,7 @@ export class Game {
 
   handleKey(code, e) {
     const s = useStore.getState();
-    const map = { KeyB: 'bags', KeyC: 'character', KeyL: 'quests', KeyN: 'talents', KeyH: 'help' };
+    const map = { KeyB: 'bags', KeyC: 'character', KeyL: 'quests', KeyN: 'talents', KeyH: 'help', KeyM: 'map' };
     if (map[code]) s.toggleWindow(map[code]);
     if (code === 'KeyE') this.interactNearest();
     if (code === 'KeyF') this.autoAttack = !this.autoAttack;
@@ -209,7 +209,7 @@ export class Game {
       else if (s.vendor) useStore.setState({ vendor: null });
       else if (s.dialog) useStore.setState({ dialog: null });
       else if (Object.values(s.windows).some(Boolean)) {
-        useStore.setState({ windows: { bags: false, character: false, quests: false, talents: false, help: false } });
+        useStore.setState({ windows: { bags: false, character: false, quests: false, talents: false, help: false, map: false } });
       } else this.setTarget(null);
     }
   }
@@ -376,6 +376,7 @@ export class Game {
           st.progress[i]++;
           changed = true;
           this.addChat({ from: null, text: `${o.label}: ${st.progress[i]}/${o.count}`, channel: 'quest' });
+          this.questPing(o.label, st.progress[i], o.count);
         }
       });
     }
@@ -391,11 +392,64 @@ export class Game {
         if (o.type === 'collect' && o.item === itemId) {
           const have = this.player.countItem(itemId);
           const val = Math.min(have, o.count);
-          if (val !== st.progress[i]) { st.progress[i] = val; changed = true; }
+          if (val !== st.progress[i]) {
+            const grew = val > (st.progress[i] || 0);
+            st.progress[i] = val;
+            changed = true;
+            if (grew) this.questPing(o.label, val, o.count);
+          }
         }
       });
     }
     if (changed) { this.refreshQuestUI(); this.updateNpcMarkers(); }
+  }
+
+  // Center-screen quest progress indicator ("Vale Wolf Pelt: 2/6").
+  // Pings queue in the store and expire after 2.6s; concurrent objective
+  // updates in one frame each get their own entry.
+  questPing(label, n, total) {
+    const ping = { text: `${label}: ${n}/${total}`, ts: Date.now() + Math.random() };
+    useStore.setState({ questPings: [...useStore.getState().questPings.slice(-2), ping] });
+    setTimeout(() => {
+      useStore.setState({ questPings: useStore.getState().questPings.filter((p) => p.ts !== ping.ts) });
+    }, 2600);
+  }
+
+  // World-map markers for active quest objectives: [{x, z, label, n}].
+  getQuestMarkers() {
+    const out = [];
+    let n = 0;
+    for (const [qid, st] of Object.entries(this.questState)) {
+      if (st.status !== 'active') continue;
+      const q = QUESTS[qid];
+      // If all objectives are done, point at the turn-in NPC.
+      if (isQuestComplete(st, q)) {
+        const npc = NPCS[q.turnIn || q.giver];
+        if (npc) out.push({ x: npc.pos[0], z: npc.pos[2], label: `${q.name} (turn in)`, n: ++n, turnIn: true });
+        continue;
+      }
+      q.objectives.forEach((o, i) => {
+        if ((st.progress[i] || 0) >= o.count) return;
+        n++;
+        if (o.type === 'kill') {
+          for (const a of SPAWN_AREAS.filter((a) => a.mob === o.mob)) {
+            out.push({ x: a.cx, z: a.cz, label: o.label, n });
+          }
+        } else if (o.type === 'collect') {
+          // Mark areas of mobs that drop the item.
+          const mobIds = Object.values(MOBS).filter((m) => m.lootTable?.some((e) => e.item === o.item)).map((m) => m.id);
+          for (const a of SPAWN_AREAS.filter((a) => mobIds.includes(a.mob))) {
+            out.push({ x: a.cx, z: a.cz, label: o.label, n });
+          }
+        } else if (o.type === 'talk') {
+          const npc = NPCS[o.npc];
+          if (npc) out.push({ x: npc.pos[0], z: npc.pos[2], label: o.label, n });
+        } else if (o.type === 'explore') {
+          out.push({ x: o.pos[0], z: o.pos[1], label: o.label, n });
+        }
+      });
+    }
+    return out;
   }
 
   progressTalk(npcId) {
@@ -473,7 +527,7 @@ export class Game {
       return;
     }
     useStore.setState({ loot: { mobId: mob.id, items: mob.lootItems } });
-    this.net?.connected && this.net.sendLoot(mob.id);
+    if (this.net?.connected) this.net.sendLoot(mob.id);
     this.audio.play('loot');
   }
 
@@ -558,7 +612,7 @@ export class Game {
   // ---------- level ----------
   onLevelUp(level) {
     this.audio.play('levelup');
-    const fresh = this.player.learnSpellsForLevel();
+    this.player.learnSpellsForLevel();
     this.floatingText.spawn(this.player.pos.clone().add(new THREE.Vector3(0, 3, 0)), `LEVEL ${level}!`, 'quest');
     this.spellFX.levelUpPillar(this.player.pos.clone());
     this.toastOnce(`You have reached level ${level}!`, 'level');

@@ -428,7 +428,7 @@ export class Player {
     this._enterCombat();
     this.eating = false;
     this.drinking = false;
-    this.game.net?.connected && this.game.net.sendCast(spell.id, target?.id);
+    if (this.game.net?.connected) this.game.net.sendCast(spell.id, target?.id);
     this.swingAnim = 0.4;
 
     const g = this.game;
@@ -678,7 +678,7 @@ export class Player {
         this.gainRage(6);
         g.audio.play('swing');
         this._enterCombat();
-        g.net?.connected && g.net.sendSwing();
+        if (g.net?.connected) g.net.sendSwing();
       }
     }
 

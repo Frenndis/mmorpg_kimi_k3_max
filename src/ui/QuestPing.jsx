@@ -1,0 +1,17 @@
+// Center-screen quest progress indicator: "Vale Wolf Pelt: 2/6".
+// Pings are queued + expired by the sim (Game.questPing); this component is a
+// pure renderer — no local timers, so rapid sequences can't strand entries.
+
+import { useStore } from '../state/store.js'
+
+export default function QuestPing() {
+  const pings = useStore((s) => s.questPings)
+  if (!pings.length) return null
+  return (
+    <div className="quest-pings">
+      {pings.map((p) => (
+        <div key={p.ts} className="quest-ping">{p.text}</div>
+      ))}
+    </div>
+  )
+}

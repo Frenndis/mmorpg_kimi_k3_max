@@ -5,6 +5,7 @@ const BUTTONS = [
   ['talents', 'Talents', 'N'],
   ['quests', 'Quests', 'L'],
   ['bags', 'Bags', 'B'],
+  ['map', 'Map', 'M'],
   ['help', 'Help', 'H'],
 ]
 

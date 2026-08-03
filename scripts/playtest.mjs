@@ -132,6 +132,28 @@ if (dlg?.offers?.length) {
 }
 await page.keyboard.press('Escape');
 
+console.log('== map + quest ping ==');
+// Progress the accepted quest (kill ping) and simulate collect progress.
+await page.evaluate(() => {
+  const g = window.__game;
+  g.acceptQuest('threatWithin'); // no-op if already accepted
+  g.acceptQuest('wolfPelts');    // direct call for marker coverage
+  const wolf = [...g.mobs.values()].find((m) => !m.dead && m.tpl.id === 'youngWolf');
+  wolf.takeDamage(99999, g.player);
+  g.debugGive('wolfPelt', 2);
+  g.progressCollect('wolfPelt');
+});
+await page.waitForTimeout(600);
+await page.screenshot({ path: `${SHOTS}/11-quest-ping.png` });
+const ping = await page.evaluate(() => window.__store?.getState()?.questPings);
+console.log('quest pings:', JSON.stringify(ping));
+await page.keyboard.press('m');
+await page.waitForTimeout(900);
+const markers = await page.evaluate(() => window.__game.getQuestMarkers().map((m) => ({ l: m.label, n: m.n })));
+console.log('map markers:', JSON.stringify(markers));
+await page.screenshot({ path: `${SHOTS}/12-world-map.png` });
+await page.keyboard.press('m');
+
 console.log('== opening windows ==');
 for (const [key, name] of [['b', 'bags'], ['c', 'character'], ['l', 'quests'], ['n', 'talents']]) {
   await page.keyboard.press(key);

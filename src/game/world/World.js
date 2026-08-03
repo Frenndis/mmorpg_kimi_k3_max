@@ -538,7 +538,7 @@ export class World {
 
   // ------------------------------------------------------------ wall + gate
   _buildWallAndGate() {
-    const S = this._stone, W = this._wood, I = this._iron, R = this._roof;
+    const S = this._stone, R = this._roof;
 
     // Wall segments with battlements, skipping the gate opening.
     for (let x = -170; x <= 170; x += 8) {

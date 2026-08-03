@@ -14,6 +14,7 @@ const CONTROLS = [
   ['C', 'Toggle character panel'],
   ['L', 'Toggle quest log'],
   ['N', 'Toggle talents'],
+  ['M', 'Toggle world map'],
   ['H', 'Toggle this help'],
   ['Enter', 'Open chat'],
   ['/who, /help', 'Chat commands'],

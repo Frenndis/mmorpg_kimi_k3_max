@@ -866,3 +866,37 @@
   font-family: inherit; font-size: 12px; cursor: pointer; text-decoration: underline;
 }
 .cs-delete-save:hover { color: #c86a5a; }
+
+/* World map */
+.world-map {
+  position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
+  width: 420px; max-height: 92vh; overflow: auto; pointer-events: auto;
+}
+.world-map-canvas {
+  width: 100%; display: block; border: 1px solid #8a6d3b;
+  image-rendering: pixelated; background: #0a0c10;
+}
+.world-map-legend {
+  display: flex; gap: 14px; margin-top: 6px; font-size: 12px; color: #cfc9ba;
+}
+.world-map-legend i {
+  display: inline-block; width: 9px; height: 9px; border-radius: 50%;
+  margin-right: 4px; border: 1px solid #000;
+}
+
+/* Quest progress ping */
+.quest-pings {
+  position: absolute; top: 34%; left: 50%; transform: translateX(-50%);
+  z-index: 30; pointer-events: none; text-align: center;
+}
+.quest-ping {
+  color: #fff; font-size: 19px; font-family: Georgia, serif;
+  text-shadow: 0 0 6px #000, 0 2px 3px #000;
+  animation: questPing 2.6s ease-out forwards;
+}
+@keyframes questPing {
+  0% { opacity: 0; transform: translateY(12px); }
+  12% { opacity: 1; transform: translateY(0); }
+  75% { opacity: 1; }
+  100% { opacity: 0; transform: translateY(-14px); }
+}

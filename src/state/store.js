@@ -37,7 +37,10 @@ export const useStore = create((set, get) => ({
   toasts: [], // { id, text, kind }
 
   // ---- UI windows ----
-  windows: { bags: false, character: false, quests: false, talents: false, help: false },
+  windows: { bags: false, character: false, quests: false, talents: false, help: false, map: false },
+
+  // ---- quest progress pings (center-screen "Item: 2/6", stacked, auto-expire) ----
+  questPings: [],
 
   // ---- zone banner ----
   zoneName: '',

@@ -18,6 +18,8 @@ import TalentsWindow from './TalentsWindow.jsx'
 import DeathOverlay from './DeathOverlay.jsx'
 import HelpWindow from './HelpWindow.jsx'
 import QuestTracker from './QuestTracker.jsx'
+import WorldMap from './WorldMap.jsx'
+import QuestPing from './QuestPing.jsx'
 
 export default function HUD() {
   return (
@@ -49,10 +51,12 @@ export default function HUD() {
         <CharacterWindow />
         <TalentsWindow />
         <HelpWindow />
+        <WorldMap />
       </div>
       {/* z-30: notifications */}
       <ZoneBanner />
       <Toasts />
+      <QuestPing />
       {/* z-40: death */}
       <DeathOverlay />
     </>
