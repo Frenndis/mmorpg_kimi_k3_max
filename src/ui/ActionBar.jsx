@@ -4,12 +4,64 @@ import { getGame } from '../game/Game.js'
 import { SPELLS } from '../game/data/classes.js'
 
 const KEYBINDS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '0']
+const GCD_MS = 1500
+
+// Rich spell tooltip: cost, cast time, cooldown, range, description, and
+// damage/heal numbers computed from the player's CURRENT stats.
+// Rendered INSIDE the hovered slot (position:absolute above it) — a fixed
+// position would resolve against .hud-bottom-center's transform, not the viewport.
+function SpellTooltip({ spell, player, game }) {
+  const p = game?.player
+  const cost = p ? p.spellCost(spell) : spell.cost || 0
+  const castTime = p ? p.spellCastTime(spell) : spell.castTime || 0
+  const resourceName = player.resourceName || 'Mana'
+
+  const lines = []
+  if (spell.damage) {
+    const dmg = p ? Math.round(p.spellDamage(spell)) : null
+    const school = spell.damage.school
+    lines.push(spell.damage.mult
+      ? `${Math.round(spell.damage.mult * 100)}% weapon damage${dmg ? ` (~${dmg})` : ''}`
+      : `~${dmg} ${school} damage`)
+  }
+  if (spell.dot) {
+    const ticks = spell.dot.ticks
+    lines.push(spell.dot.mult
+      ? `Bleed for ${Math.round(spell.dot.mult * 100)}% weapon damage over ${ticks * spell.dot.interval}s`
+      : `~${Math.round(spell.dot.base + (spell.dot.intScale || 0) * (player.stats?.int || 0))} damage over ${ticks * spell.dot.interval}s`)
+  }
+  if (spell.heal && p) lines.push(`Heals ~${Math.round(p.spellHealAmount(spell))}`)
+  if (spell.hot && p) lines.push(`Heals ~${Math.round(p.spellHealAmount(spell))} over ${spell.hot.ticks * spell.hot.interval}s`)
+  if (spell.shield && p) lines.push(`Absorbs ~${Math.round(p.spellHealAmount(spell))} damage`)
+  if (spell.charge) lines.push(`Charge to the target, stun ${spell.stun}s`)
+  if (spell.root) lines.push(`Roots enemies for ${spell.root}s`)
+  if (spell.blink) lines.push(`Teleport ${spell.blink}y forward`)
+  if (spell.buff) lines.push(`-${Math.round((1 - spell.buff.mult) * 100)}% damage taken for ${spell.buff.duration}s`)
+
+  return (
+    <div className="spell-tooltip">
+      <div className="spell-tt-head">
+        <span className="spell-tt-icon">{spell.icon}</span>
+        <span className="spell-tt-name">{spell.name}</span>
+      </div>
+      <div className="spell-tt-meta">
+        {cost > 0 && <span>{cost} {resourceName}</span>}
+        <span>{castTime > 0 ? `${castTime.toFixed(1)} sec cast` : 'Instant'}</span>
+        {spell.cooldown > 0 && <span>{spell.cooldown} sec cooldown</span>}
+        {spell.range > 0 && <span>{spell.range <= 3 ? 'Melee range' : `${spell.range} yd range`}</span>}
+      </div>
+      {lines.map((l, i) => <div key={i} className="spell-tt-effect">{l}</div>)}
+      <div className="spell-tt-desc">{spell.desc}</div>
+    </div>
+  )
+}
 
 export default function ActionBar() {
   const player = useStore((s) => s.player)
   const cooldowns = useStore((s) => s.cooldowns)
   const gcdUntil = useStore((s) => s.gcdUntil)
   const [now, setNow] = useState(() => performance.now())
+  const [tip, setTip] = useState(null) // spell object currently hovered
 
   // Tick ~10Hz while any cooldown/GCD is active so sweeps animate.
   useEffect(() => {
@@ -25,6 +77,7 @@ export default function ActionBar() {
   if (!player) return null
   const game = getGame()
   const gcdActive = now < gcdUntil
+  const gcdPct = gcdActive ? Math.min(100, ((gcdUntil - now) / GCD_MS) * 100) : 0
 
   return (
     <div className="action-bar">
@@ -37,19 +90,20 @@ export default function ActionBar() {
         const cdPct = onCd && cdTotal > 0 ? ((readyAt - now) / cdTotal) * 100 : 0
         const cdSecs = onCd ? Math.ceil((readyAt - now) / 1000) : 0
         const noResource = spell && known && (spell.cost || 0) > player.resource
+        const showGcd = gcdActive && !onCd && spell && known
         const cls = [
           'action-slot',
           !spell ? 'empty' : '',
           spell && !known ? 'unknown' : '',
           noResource ? 'no-resource' : '',
-          gcdActive && !onCd ? 'gcd' : '',
         ].join(' ')
         return (
           <button
             type="button"
             key={i}
             className={cls}
-            title={spell ? `${spell.name}${spell.desc ? `\n${spell.desc}` : ''}` : ''}
+            onMouseEnter={() => spell && known && setTip(spell)}
+            onMouseLeave={() => setTip(null)}
             onClick={() => {
               if (spellId && known) game?.player.startCast(spellId)
             }}
@@ -64,6 +118,13 @@ export default function ActionBar() {
                 <span className="cd-text">{cdSecs}</span>
               </span>
             )}
+            {showGcd && (
+              <span
+                className="gcd-overlay"
+                style={{ background: `conic-gradient(rgba(10,10,18,0.75) ${gcdPct}%, transparent ${gcdPct}%)` }}
+              />
+            )}
+            {tip && tip === spell && <SpellTooltip spell={spell} player={player} game={game} />}
           </button>
         )
       })}

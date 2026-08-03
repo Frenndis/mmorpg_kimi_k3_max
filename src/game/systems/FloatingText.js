@@ -43,7 +43,7 @@ export class FloatingText {
     const { sprite, canvas, tex } = item;
     const ctx = canvas.getContext('2d');
     ctx.clearRect(0, 0, canvas.width, canvas.height);
-    ctx.font = `bold ${kind === 'crit' ? 52 : 42}px Georgia, serif`;
+    ctx.font = `bold ${kind === 'crit' ? 52 : kind === 'heal' ? 48 : 42}px Georgia, serif`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.lineWidth = 8;
@@ -58,7 +58,7 @@ export class FloatingText {
     sprite.position.y += 0.2 + Math.random() * 0.3;
     sprite.visible = true;
     sprite.material.opacity = 1;
-    this.active.push({ item, life: 0, maxLife: kind === 'crit' ? 1.3 : 1.0, vy: 1.6 });
+    this.active.push({ item, life: 0, maxLife: kind === 'crit' ? 1.3 : kind === 'heal' ? 1.3 : 1.0, vy: 1.6 });
   }
 
   update(dt) {
