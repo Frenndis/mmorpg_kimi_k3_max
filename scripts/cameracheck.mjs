@@ -92,6 +92,19 @@ const behindErr3 = angDiff(after3.yaw, after3.ry + Math.PI);
 check('camera behind after strafe', behindErr3 < 0.3, `err ${behindErr3.toFixed(3)} rad`);
 await page.screenshot({ path: 'shots/19-strafe.png' });
 
+// 3b. RMB held + A strafes too (WoW: A/D become strafe while steering).
+const before4 = await snap();
+await page.mouse.move(720, 400);
+await page.mouse.down({ button: 'right' });
+await page.waitForTimeout(200);
+await page.keyboard.down('a');
+await page.waitForTimeout(900);
+await page.keyboard.up('a');
+await page.mouse.up({ button: 'right' });
+const after4 = await snap();
+const moved4 = Math.hypot(after4.pos[0] - before4.pos[0], after4.pos[2] - before4.pos[2]);
+check('RMB + A strafes (WoW steer-strafe)', moved4 > 1, `moved ${moved4.toFixed(2)}m`);
+
 console.log('\nconsole errors:', errors.length ? errors.join(' | ') : 'NONE');
 const failed = results.filter((r) => !r.ok);
 console.log(`== RESULT: ${results.length - failed.length}/${results.length} passed ==`);

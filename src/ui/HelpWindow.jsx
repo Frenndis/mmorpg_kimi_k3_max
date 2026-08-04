@@ -6,7 +6,7 @@ const CONTROLS = [
   ['A / D', 'Turn left / right'],
   ['Q / E', 'Strafe left / right'],
   ['Left mouse (hold)', 'Look around (character stays put)'],
-  ['Right mouse (hold)', 'Steer camera + character'],
+  ['Right mouse (hold)', 'Steer camera + character (A/D or Q/E strafe)'],
   ['Right mouse (click enemy)', 'Target + auto-attack'],
   ['Right mouse (click NPC)', 'Talk'],
   ['Mouse wheel', 'Zoom camera'],

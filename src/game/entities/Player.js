@@ -665,6 +665,11 @@ export class Player {
       if (input.down('KeyS')) moveZ -= 1;
       if (input.down('KeyQ')) moveX += 1;
       if (input.down('KeyE')) moveX -= 1;
+      if (input.rmb) {
+        // WoW behavior: while steering with RMB held, A/D become strafe keys.
+        if (input.down('KeyA')) moveX += 1;
+        if (input.down('KeyD')) moveX -= 1;
+      }
     }
     const turn = (stunned || input.rmb) ? 0
       : (input.down('KeyA') ? 1 : 0) - (input.down('KeyD') ? 1 : 0);

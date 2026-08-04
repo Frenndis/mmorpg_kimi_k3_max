@@ -41,7 +41,7 @@ node scripts/multiplayer.mjs   # 9 assertions: two clients, move relay, chat ded
 | A / D | Turn left / right (camera follows behind) |
 | Q / E | Strafe |
 | Hold LMB | Look around (character stays put) |
-| Hold RMB | Steer camera / character |
+| Hold RMB | Steer camera / character (A/D or Q/E strafe) |
 | RMB click enemy | Target + auto-attack |
 | RMB click NPC | Talk |
 | Wheel | Zoom |
