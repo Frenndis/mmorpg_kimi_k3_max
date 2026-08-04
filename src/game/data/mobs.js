@@ -1,9 +1,13 @@
 // Mob definitions + spawn zones.
+//
+// `family` drives social aggro: pulling one member wakes idle same-family mobs
+// within 15m (see Mob._socialPulse). `neutral: true` means the mob never starts
+// a fight and never joins one — it only swings back at whoever struck it.
 
 export const MOBS = {
   youngWolf: {
     id: 'youngWolf', name: 'Young Wolf', level: 1, hp: 32, dmg: [2, 4],
-    aggressive: false, xp: true, model: 'wolf', tint: 0x9a8a76, scale: 0.85,
+    aggressive: false, family: 'wolf', xp: true, model: 'wolf', tint: 0x9a8a76, scale: 0.85,
     lootTable: [
       { item: 'wolfFur', chance: 0.6 },
       { item: 'wolfPelt', chance: 0.5 },
@@ -11,7 +15,7 @@ export const MOBS = {
   },
   valeWolf: {
     id: 'valeWolf', name: 'Vale Wolf', level: 2, hp: 48, dmg: [3, 6],
-    aggressive: true, aggroRange: 9, model: 'wolf', tint: 0x6e6257, scale: 1.0,
+    aggressive: true, aggroRange: 9, family: 'wolf', model: 'wolf', tint: 0x6e6257, scale: 1.0,
     lootTable: [
       { item: 'wolfFur', chance: 0.7 },
       { item: 'wolfPelt', chance: 0.65 },
@@ -20,7 +24,7 @@ export const MOBS = {
   },
   gnawratScavenger: {
     id: 'gnawratScavenger', name: 'Gnawrat Scavenger', level: 3, hp: 70, dmg: [5, 8],
-    aggressive: true, aggroRange: 8, model: 'gnawrat', tint: 0x8a6f4d, scale: 1.0,
+    aggressive: true, aggroRange: 8, family: 'gnawrat', model: 'gnawrat', tint: 0x8a6f4d, scale: 1.0,
     lootTable: [
       { item: 'ratTail', chance: 0.65 },
       { item: 'chippedFang', chance: 0.3 },
@@ -29,7 +33,7 @@ export const MOBS = {
   },
   gnawratForager: {
     id: 'gnawratForager', name: 'Gnawrat Forager', level: 4, hp: 92, dmg: [6, 10],
-    aggressive: true, aggroRange: 9, model: 'gnawrat', tint: 0x7a5f42, scale: 1.1,
+    aggressive: true, aggroRange: 9, family: 'gnawrat', model: 'gnawrat', tint: 0x7a5f42, scale: 1.1,
     lootTable: [
       { item: 'ratTail', chance: 0.7 },
       { item: 'chippedFang', chance: 0.4 },
@@ -38,7 +42,7 @@ export const MOBS = {
   },
   whiskerfang: {
     id: 'whiskerfang', name: 'Chief Whiskerfang', level: 5, hp: 220, dmg: [9, 14],
-    aggressive: true, aggroRange: 10, model: 'gnawrat', tint: 0x5d4630, scale: 1.45,
+    aggressive: true, aggroRange: 10, family: 'gnawrat', model: 'gnawrat', tint: 0x5d4630, scale: 1.45,
     elite: true, respawn: 120,
     lootTable: [
       { item: 'whiskerfangBlade', chance: 0.5 },
@@ -49,7 +53,7 @@ export const MOBS = {
   // Emberwild (outer zone)
   emberBoar: {
     id: 'emberBoar', name: 'Ember Boar', level: 6, hp: 150, dmg: [9, 14],
-    aggressive: false, model: 'boar', tint: 0x7c4a32, scale: 1.1,
+    aggressive: false, neutral: true, family: 'boar', model: 'boar', tint: 0x7c4a32, scale: 1.1,
     lootTable: [
       { item: 'burntEmber', chance: 0.6 },
       { item: 'chippedFang', chance: 0.35 },
@@ -57,7 +61,7 @@ export const MOBS = {
   },
   charredGnoll: {
     id: 'charredGnoll', name: 'Charred Gnoll', level: 7, hp: 190, dmg: [11, 17],
-    aggressive: true, aggroRange: 10, model: 'gnawrat', tint: 0x4a3b2e, scale: 1.25,
+    aggressive: true, aggroRange: 10, family: 'gnoll', model: 'gnawrat', tint: 0x4a3b2e, scale: 1.25,
     lootTable: [
       { item: 'gnollEar', chance: 0.7 },
       { item: 'burntEmber', chance: 0.4 },
@@ -66,7 +70,7 @@ export const MOBS = {
   },
   ashSpider: {
     id: 'ashSpider', name: 'Ash Spider', level: 8, hp: 230, dmg: [13, 19],
-    aggressive: true, aggroRange: 11, model: 'spider', tint: 0x3d3d46, scale: 1.1,
+    aggressive: true, aggroRange: 11, family: 'spider', model: 'spider', tint: 0x3d3d46, scale: 1.1,
     lootTable: [
       { item: 'burntEmber', chance: 0.55 },
       { item: 'ashenCowl', chance: 0.02 },
@@ -74,7 +78,7 @@ export const MOBS = {
   },
   karholdRevenant: {
     id: 'karholdRevenant', name: 'Karhold Revenant', level: 10, hp: 520, dmg: [18, 26],
-    aggressive: true, aggroRange: 12, model: 'revenant', tint: 0x8a4a2a, scale: 1.6,
+    aggressive: true, aggroRange: 12, family: 'revenant', model: 'revenant', tint: 0x8a4a2a, scale: 1.6,
     elite: true, respawn: 300,
     lootTable: [
       { item: 'karholdSignet', chance: 0.6 },

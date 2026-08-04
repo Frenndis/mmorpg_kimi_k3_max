@@ -5,7 +5,9 @@ import * as THREE from 'three';
 import { buildMob } from './models.js';
 import { killXp } from '../data/classes.js';
 import { rollMobLoot } from '../data/items.js';
+import { MOBS, SPAWN_AREAS } from '../data/mobs.js';
 import { glowTexture } from '../systems/SpellFX.js';
+import { rollAttack } from '../systems/hitTable.js';
 
 // Shared invisible material for click-proxy hitboxes (never rendered).
 let _proxyMat = null;
@@ -18,6 +20,8 @@ export function proxyMaterial() {
 
 const ATTACK_RANGE = 2.2;
 const LEASH_RANGE = 45;
+// Social aggro: pulling one pack member wakes its family within this radius.
+const SOCIAL_RADIUS = 15;
 // A melee swing lands at the impact frame of the animation, not on the frame the
 // swing starts — models.js chops down at ~0.35s into the 0.45s swing.
 const SWING_IMPACT = 0.35;
@@ -30,10 +34,33 @@ const FLINCH_TIME_CRIT = 0.25;
 // Scratch vector for impact positions (SpellFX.impact copies, never retains).
 const _hitPos = new THREE.Vector3();
 
+// Which spawn areas a pack member can shout into: its own, plus any other area
+// of the same family pitched close enough that a mob in one can stand within
+// SOCIAL_RADIUS of a mob in the other (this is what puts Chief Whiskerfang in
+// earshot of the foragers next door). SPAWN_AREAS is static, so it is walked
+// once and cached — the pulse itself only ever touches those areas' members.
+let _socialAreas = null;
+function socialAreas(areaIndex) {
+  if (!_socialAreas) {
+    _socialAreas = SPAWN_AREAS.map((a, i) => {
+      const family = MOBS[a.mob]?.family;
+      const list = [i];
+      if (!family) return list;
+      SPAWN_AREAS.forEach((b, j) => {
+        if (j === i || MOBS[b.mob]?.family !== family) return;
+        if (Math.hypot(b.cx - a.cx, b.cz - a.cz) <= a.radius + b.radius + SOCIAL_RADIUS) list.push(j);
+      });
+      return list;
+    });
+  }
+  return _socialAreas[areaIndex] || [areaIndex];
+}
+
 export class Mob {
   constructor(game, area, areaIndex, index, spawnPos) {
     this.game = game;
     this.area = area;
+    this.areaIndex = areaIndex;
     this.id = `${areaIndex}_${index}`;
     this.tpl = game.mobTemplates[area.mob];
     this.spawnPos = spawnPos.clone();
@@ -180,10 +207,47 @@ export class Mob {
     this.game.onMobHp(this);
   }
 
+  // A swing that whiffs still pulls — threat comes from the attempt, not from
+  // the damage. Neutral mobs answer this too: they fight back, they just never
+  // start it themselves.
+  provoke(source) {
+    if (this.dead || this.aggroed) return;
+    if (source === this.game.player) this._aggro();
+  }
+
   _aggro() {
     this.aggroed = true;
     if (this.state === 'idle') this.state = 'chase';
     this.game.audio.play('aggro');
+    this._socialPulse();
+  }
+
+  // Social aggro: one pull wakes the pack. Same family, in earshot, idle and
+  // alive → they come too. Mob ids are `${areaIndex}_${i}`, so the neighbours
+  // are addressable by key instead of by scanning every mob in the world. The
+  // pulled mobs are woken quietly: the 'aggro' bark belongs to the pull, and
+  // they do not pulse in turn (a chain reaction would drag in the whole camp).
+  _socialPulse() {
+    const family = this.tpl.family;
+    if (!family || this.tpl.neutral) return 0; // neutrals never call for help
+    let pulled = 0;
+    for (const ai of socialAreas(this.areaIndex)) {
+      const count = SPAWN_AREAS[ai]?.count || 0;
+      for (let i = 0; i < count; i++) {
+        const other = this.game.mobs.get(`${ai}_${i}`);
+        if (!other || other === this) continue;
+        if (other.dead || other.aggroed || other.state !== 'idle') continue;
+        if (other.tpl.neutral || other.tpl.family !== family) continue;
+        if (other.pos.distanceTo(this.pos) > SOCIAL_RADIUS) continue;
+        // Straight into chase — every mob chases the one player, and a pulled
+        // mob leashes on the normal rules from wherever it was standing.
+        other.aggroed = true;
+        other.state = 'chase';
+        other.wanderTarget = null;
+        pulled++;
+      }
+    }
+    return pulled;
   }
 
   _die(grantRewards, killer) {
@@ -262,7 +326,18 @@ export class Mob {
       if (this._pendingHit.at <= 0) {
         const dmg = this._pendingHit.dmg;
         this._pendingHit = null;
-        if (g.player && !g.player.dead) g.player.takeDamage(dmg, this);
+        if (g.player && !g.player.dead) {
+          // Mobs roll the same table (no mob crit yet, so the crit band is empty).
+          // A swing that gets past it can still be dodged inside takeDamage.
+          if (rollAttack(this.tpl.level, g.player.level) === 'miss') {
+            g.floatingText.spawn(
+              g.player.pos.clone().add(new THREE.Vector3(0, g.player.height, 0)),
+              'Miss', 'miss',
+            );
+          } else {
+            g.player.takeDamage(dmg, this);
+          }
+        }
       }
     }
 
@@ -285,8 +360,8 @@ export class Mob {
 
     switch (this.state) {
       case 'idle': {
-        // Aggro check.
-        if (this.tpl.aggressive && distToPlayer < (this.tpl.aggroRange || 8)) {
+        // Aggro check. Neutral mobs skip it entirely — they only ever swing back.
+        if (this.tpl.aggressive && !this.tpl.neutral && distToPlayer < (this.tpl.aggroRange || 8)) {
           this._aggro();
           this.state = 'chase';
           break;

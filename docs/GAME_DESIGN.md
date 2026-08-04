@@ -45,6 +45,50 @@ pulls the player out — quests send you through the gate.
 - Talents unlock at level 10: 3 tiers per class, 2 choices per tier
   (simple % modifiers / ability augments — classic talent feel).
 
+## Combat depth
+
+### The hit table (single roll)
+
+Every melee swing resolves with **one** uniform roll, walked in order
+`miss → crit → hit` (classic single-roll table — crit eats into the hit band, it
+is never a second coin flip). Constants live in `src/game/systems/hitTable.js`:
+
+| Band | Formula |
+|------|---------|
+| Miss | `5% + 1.5%` per level the **target** is above the attacker, capped at `30%` |
+| Crit | attacker's crit stat `− 1%` per level the target is above, floored at `0` |
+| Hit  | whatever is left |
+
+Attacking *down* a level never helps: the level gap floors at 0, so a level 10
+still misses a level 1 five percent of the time and keeps its full crit.
+
+- Applies to: player auto-attacks and melee instants (Strike, Heroic Slash — any
+  spell whose damage is a weapon multiplier), and every mob swing.
+- A miss shows a grey **Miss** over the victim, deals no damage, and gives the
+  player no swing rage — but it still pulls. Threat comes from the attempt.
+- Mobs have no crit stat yet, so their crit band is empty. Their swings roll
+  miss first, and a swing that gets past the table can still be **dodged**
+  (dodge stays a separate player-side stat, exactly as before).
+- **Casted and ranged spells always hit.** Classic runs spell hit off a separate
+  table with its own resist mechanics; that is deliberately out of scope for now.
+
+### Mob families, social aggro, disposition
+
+Every mob template carries a `family` (`wolf`, `gnawrat`, `boar`, `gnoll`,
+`spider`, `revenant`). When a mob aggros — from proximity *or* from being struck
+— it shouts once: idle, living, same-family mobs **within 15m** join the fight on
+the same target. Chief Whiskerfang is in the `gnawrat` family, so pulling the
+foragers next to his burrow can bring the chief with them.
+
+- The shout does not chain: pulled mobs come, but they do not shout in turn.
+  One bad pull is a fight, not a camp wipe.
+- The `aggro` bark plays once for the pull, not once per mob that answers.
+- Pulled mobs leash on the normal rules from wherever they were standing.
+- **Neutral** mobs (`neutral: true`) never proximity-aggro and never answer or
+  send a shout. They fight back when struck and nothing else. The **Ember Boar**
+  is the roster's neutral: the first thing beyond the gate that will let you walk
+  right past it, and the lesson that "it did not attack me" is a choice you make.
+
 ## Progression
 
 - XP curve: `xpToNext = 40 * level^2 + 120 * level` (classic-ish slow).

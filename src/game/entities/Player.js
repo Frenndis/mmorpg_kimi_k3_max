@@ -5,6 +5,7 @@ import { buildHumanoid } from './models.js';
 import { buildWeaponMesh } from '../engine/materials.js';
 import { CLASSES, SPELLS, xpToNext, spellsKnownAt, baseTalentState, TALENTS } from '../data/classes.js';
 import { ITEM_TEMPLATES } from '../data/items.js';
+import { rollAttack } from '../systems/hitTable.js';
 
 const BACKPEDAL_SPEED = 4.1;
 const RUN_SPEED = 6.2;
@@ -133,6 +134,22 @@ export class Player {
     const w = this.weapon;
     const base = w.stats.dmg * (1 + this.stats.str * 0.04);
     return base * (0.9 + Math.random() * 0.2);
+  }
+
+  // Single-roll attack table for anything that swings a weapon: auto-attacks and
+  // melee instants. Casted/ranged spells never come through here — they always land.
+  meleeRoll(target) {
+    return rollAttack(this.level, target?.tpl?.level ?? this.level, this.crit);
+  }
+
+  // A whiff: grey 'Miss' over the target, no damage, no rage. The pull still
+  // happens — threat comes from the attempt, not from the damage.
+  _meleeMiss(target) {
+    this.game.floatingText.spawn(
+      target.pos.clone().add(new THREE.Vector3(0, target.height + 0.3, 0)),
+      'Miss', 'miss',
+    );
+    target.provoke?.(this);
   }
 
   spellDamage(spell) {
@@ -555,14 +572,22 @@ export class Player {
     if (spell.damage && target) {
       const school = spell.damage.school;
       if (spell.damage.mult) {
-        // Melee instant.
-        let mult = spell.damage.mult;
-        if (spell.id === 'heroicSlash') mult += this.ts.heroicSlashMult;
-        const dmg = this.swingDamage() * mult * (isCrit ? 2 : 1);
-        target.takeDamage(dmg, this, { isCrit, school });
-        g.audio.play(isCrit ? 'crit' : school === 'physical' ? 'hit' : 'swing');
-        if (isCrit && this.ts.deepWounds) {
-          target.dots.push({ dmg: Math.max(1, Math.round(dmg * 0.2 / 3)), ticks: 3, interval: 2, next: now + 2000, source: this, school: 'physical' });
+        // Melee instant: rolls the same single-roll table as an auto-attack, so
+        // the ability's own crit chance replaces the generic one here.
+        const outcome = this.meleeRoll(target);
+        if (outcome === 'miss') {
+          this._meleeMiss(target);
+          g.audio.play('swing');
+        } else {
+          const meleeCrit = outcome === 'crit';
+          let mult = spell.damage.mult;
+          if (spell.id === 'heroicSlash') mult += this.ts.heroicSlashMult;
+          const dmg = this.swingDamage() * mult * (meleeCrit ? 2 : 1);
+          target.takeDamage(dmg, this, { isCrit: meleeCrit, school });
+          g.audio.play(meleeCrit ? 'crit' : school === 'physical' ? 'hit' : 'swing');
+          if (meleeCrit && this.ts.deepWounds) {
+            target.dots.push({ dmg: Math.max(1, Math.round(dmg * 0.2 / 3)), ticks: 3, interval: 2, next: now + 2000, source: this, school: 'physical' });
+          }
         }
       } else {
         // Ranged magic: projectile, damage on arrival.
@@ -805,11 +830,18 @@ export class Player {
       const ps = this._pendingSwing;
       this._pendingSwing = null;
       if (ps.target && !ps.target.dead && !this.dead) {
-        const isCrit = Math.random() < this.crit;
-        const dmg = this.swingDamage() * (isCrit ? 2 : 1);
-        ps.target.takeDamage(dmg, this, { isCrit });
-        this.gainRage(6);
-        g.audio.play(isCrit ? 'crit' : 'hit');
+        const outcome = this.meleeRoll(ps.target);
+        if (outcome === 'miss') {
+          // The 'swing' whoosh already played when the swing started; a whiff
+          // just never gets its impact sound.
+          this._meleeMiss(ps.target);
+        } else {
+          const isCrit = outcome === 'crit';
+          const dmg = this.swingDamage() * (isCrit ? 2 : 1);
+          ps.target.takeDamage(dmg, this, { isCrit });
+          this.gainRage(6);
+          g.audio.play(isCrit ? 'crit' : 'hit');
+        }
       }
     }
 
