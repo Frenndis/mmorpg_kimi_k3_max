@@ -1,17 +1,16 @@
 // WoW-style circular minimap (top-right): live terrain view centered on the
-// player, north-up, with dots for mobs/NPCs/players and numbered quest
-// objective markers. Terrain comes from the same cached canvas as the world
-// map, so it always matches the 3D world.
+// player, TRUE NORTH UP (-z is up — matches the world map exactly), with dots
+// for mobs/NPCs/players and numbered quest objective markers. Uses the clean
+// shared base terrain — no baked labels scrolling through the view.
 
 import { useEffect, useRef } from 'react'
 import { useStore } from '../state/store.js'
 import { getGame } from '../game/Game.js'
-import { terrainCanvas, worldToMapPx } from './WorldMap.jsx'
+import { baseTerrain, worldToMapPx } from './mapTerrain.js'
 import { CLASSES } from '../game/data/classes.js'
 
 const SIZE = 196          // css pixels (diameter)
 const VIEW_UNITS = 130    // world meters shown across the diameter
-const TERRAIN_PX_PER_UNIT = 1 // terrain canvas is 1px per world unit
 
 export default function Minimap() {
   const zoneName = useStore((s) => s.zoneName)
@@ -30,7 +29,7 @@ export default function Minimap() {
       raf = requestAnimationFrame(draw)
       const game = getGame()
       if (!game?.player) return
-      const terrain = terrainCanvas()
+      const terrain = baseTerrain()
       const p = game.player
       const [pTx, pTy] = worldToMapPx(p.pos.x, p.pos.z)
 
@@ -47,10 +46,11 @@ export default function Minimap() {
       ctx.arc(C, C, C - 2, 0, Math.PI * 2)
       ctx.clip()
 
-      // Terrain region centered on the player (edges clamped to the canvas).
-      const srcSize = VIEW_UNITS * TERRAIN_PX_PER_UNIT
+      // Terrain region centered on the player (clamped at world edges).
+      const srcSize = VIEW_UNITS // base canvas is 1px per world unit
       const sx = Math.max(0, Math.min(terrain.width - srcSize, pTx - srcSize / 2))
       const sy = Math.max(0, Math.min(terrain.height - srcSize, pTy - srcSize / 2))
+      ctx.imageSmoothingEnabled = true
       ctx.drawImage(terrain, sx, sy, srcSize, srcSize, 0, 0, SIZE, SIZE)
 
       const toMini = (x, z) => {
@@ -62,7 +62,7 @@ export default function Minimap() {
         return dx * dx + dy * dy < (C - pad) * (C - pad)
       }
 
-      // Mobs: red dots (alive, hostile).
+      // Mobs: red dots (alive, hostile; brighter when aggroed).
       for (const mob of game.mobs.values()) {
         if (mob.dead) continue
         const [mx, my] = toMini(mob.pos.x, mob.pos.z)
@@ -99,7 +99,6 @@ export default function Minimap() {
       for (const m of markers) {
         let [mx, my] = toMini(m.x, m.z)
         if (!inCircle(mx, my, 10)) {
-          // Clamp to the rim so distant objectives still guide you.
           const dx = mx - C, dy = my - C
           const d = Math.hypot(dx, dy) || 1
           mx = C + (dx / d) * (C - 12)
@@ -115,10 +114,10 @@ export default function Minimap() {
         ctx.fillText(m.turnIn ? '?' : String(m.n), mx, my + 0.5)
       }
 
-      // Player arrow (center), rotated by facing.
+      // Player arrow (center). Map is north-up: rotate by PI - ry.
       ctx.save()
       ctx.translate(C, C)
-      ctx.rotate(p.group.rotation.y)
+      ctx.rotate(Math.PI - p.group.rotation.y)
       ctx.fillStyle = '#ffffff'
       ctx.strokeStyle = '#000'
       ctx.lineWidth = 1.2
@@ -129,7 +128,7 @@ export default function Minimap() {
 
       ctx.restore()
 
-      // North indicator.
+      // North indicator (true north: toward the North Gate).
       ctx.fillStyle = '#ffd100'
       ctx.font = 'bold 12px Georgia, serif'
       ctx.textAlign = 'center'
