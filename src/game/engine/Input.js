@@ -15,6 +15,7 @@ export class Input {
     this.onAction = null;   // (slotIndex) => {}
     this.onTab = null;      // () => {}
     this.onClick = null;    // (ndcX, ndcY, button) => {}
+    this.onRightClick = null; // (ndcX, ndcY) => {} — WoW smart action: attack/interact/loot
     this.onKey = null;      // (code) => {} for UI toggles
 
     window.addEventListener('keydown', (e) => {
@@ -31,12 +32,19 @@ export class Input {
     window.addEventListener('blur', () => { this.keys.clear(); this.rmb = false; this.lmb = false; });
 
     this.dom.addEventListener('mousedown', (e) => {
-      if (e.button === 2) { this.rmb = true; this.dom.requestPointerLock?.(); }
+      const r = this.dom.getBoundingClientRect();
+      const x = ((e.clientX - r.left) / r.width) * 2 - 1;
+      const y = -(((e.clientY - r.top) / r.height) * 2 - 1);
+      if (e.button === 2) {
+        this.rmb = true;
+        try {
+          const p = this.dom.requestPointerLock?.();
+          if (p?.catch) p.catch(() => {});
+        } catch { /* headless/unsupported */ }
+        this.onRightClick?.(x, y);
+      }
       if (e.button === 0) {
         this.lmb = true;
-        const r = this.dom.getBoundingClientRect();
-        const x = ((e.clientX - r.left) / r.width) * 2 - 1;
-        const y = -(((e.clientY - r.top) / r.height) * 2 - 1);
         this.onClick?.(x, y, e.button);
       }
     });

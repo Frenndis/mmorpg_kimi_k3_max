@@ -7,6 +7,15 @@ import { killXp } from '../data/classes.js';
 import { rollMobLoot } from '../data/items.js';
 import { glowTexture } from '../systems/SpellFX.js';
 
+// Shared invisible material for click-proxy hitboxes (never rendered).
+let _proxyMat = null;
+export function proxyMaterial() {
+  if (!_proxyMat) {
+    _proxyMat = new THREE.MeshBasicMaterial({ visible: false });
+  }
+  return _proxyMat;
+}
+
 const ATTACK_RANGE = 2.2;
 const LEASH_RANGE = 45;
 
@@ -38,6 +47,14 @@ export class Mob {
     this.group.position.y = game.world.groundHeight(spawnPos.x, spawnPos.z);
     this.group.rotation.y = Math.random() * Math.PI * 2;
     this.group.userData.mobId = this.id;
+    // Invisible click proxy: generous hitbox so right/left clicks are forgiving.
+    const proxy = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.9 * this.tpl.scale, 0.9 * this.tpl.scale, Math.max(1.2, this.model.height * this.tpl.scale), 6),
+      proxyMaterial(),
+    );
+    proxy.position.y = Math.max(0.6, (this.model.height * this.tpl.scale) / 2);
+    proxy.userData.mobId = this.id;
+    this.group.add(proxy);
     game.engine.scene.add(this.group);
 
     // Store original materials for death fade.

@@ -4,6 +4,7 @@
 import * as THREE from 'three';
 import { buildHumanoid } from './models.js';
 import { canvasTexture } from '../engine/materials.js';
+import { proxyMaterial } from './Mob.js';
 
 const MODEL_KIND = {
   guard: 'guard',
@@ -40,6 +41,11 @@ export class NPC {
     this.group.position.set(def.pos[0], game.world.groundHeight(def.pos[0], def.pos[2]), def.pos[2]);
     this.group.rotation.y = Math.PI; // face south toward spawn
     this.group.userData.npcId = this.id;
+    // Invisible click proxy so NPC interaction clicks are forgiving.
+    const proxy = new THREE.Mesh(new THREE.CylinderGeometry(0.8, 0.8, 2, 6), proxyMaterial());
+    proxy.position.y = 1;
+    proxy.userData.npcId = this.id;
+    this.group.add(proxy);
     game.engine.scene.add(this.group);
 
     const m = markerSprite();

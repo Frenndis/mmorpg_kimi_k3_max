@@ -4,6 +4,8 @@ import { Panel } from './primitives.jsx'
 const CONTROLS = [
   ['WASD', 'Move'],
   ['Right mouse (hold)', 'Steer / look'],
+  ['Right mouse (click enemy)', 'Target + auto-attack'],
+  ['Right mouse (click NPC)', 'Talk'],
   ['Mouse wheel', 'Zoom camera'],
   ['Space', 'Jump'],
   ['Left mouse / Tab', 'Target enemy'],

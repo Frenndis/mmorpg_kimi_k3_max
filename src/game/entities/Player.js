@@ -668,6 +668,12 @@ export class Player {
     const target = g.targetEntity;
     let attacking = this.swingAnim > 0;
     if (g.autoAttack && target?.hostile && !target.dead && this.pos.distanceTo(target.pos) <= 3 && !this.casting) {
+      // Face the target while auto-attacking (classic melee feel).
+      const wantYaw = Math.atan2(target.pos.x - this.pos.x, target.pos.z - this.pos.z);
+      let ydiff = wantYaw - this.group.rotation.y;
+      while (ydiff > Math.PI) ydiff -= Math.PI * 2;
+      while (ydiff < -Math.PI) ydiff += Math.PI * 2;
+      this.group.rotation.y += ydiff * Math.min(1, 14 * dt);
       if (this.attackTimer <= 0) {
         this.attackTimer = this.weapon.stats.speed || 2.0;
         this.swingAnim = 0.4;

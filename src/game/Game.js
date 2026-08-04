@@ -74,6 +74,7 @@ export class Game {
     this.input.onTab = () => this.tabTarget();
     this.input.onClick = (x, y) => this.clickTarget(x, y);
     this.input.onKey = (code, e) => this.handleKey(code, e);
+    this.input.onRightClick = (x, y) => this.rightClickTarget(x, y);
 
     // Net (best-effort; offline fallback).
     await this.connectNet(name, cls);
@@ -174,7 +175,8 @@ export class Game {
     this.autoAttack = true;
   }
 
-  clickTarget(ndcX, ndcY) {
+  // Raycast the entity under the cursor: { kind: 'mob'|'npc'|'player', entity } | null
+  pickEntity(ndcX, ndcY) {
     this._raycaster.setFromCamera({ x: ndcX, y: ndcY }, this.engine.camera);
     const groups = [
       ...[...this.mobs.values()].map((m) => m.group),
@@ -186,16 +188,38 @@ export class Game {
       let obj = hit.object;
       while (obj && !obj.userData.mobId && !obj.userData.npcId && !obj.userData.playerId) obj = obj.parent;
       if (!obj) continue;
-      if (obj.userData.mobId) {
-        const mob = this.mobs.get(obj.userData.mobId);
-        if (mob.dead) { this.tryLoot(mob); return; }
-        this.setTarget(mob);
-        return;
-      }
-      if (obj.userData.npcId) { this.interactNpc(obj.userData.npcId); return; }
-      if (obj.userData.playerId) { this.setTarget(this.remotePlayers.get(obj.userData.playerId)); return; }
+      if (obj.userData.mobId) return { kind: 'mob', entity: this.mobs.get(obj.userData.mobId) };
+      if (obj.userData.npcId) return { kind: 'npc', entity: this.npcs.get(obj.userData.npcId) };
+      if (obj.userData.playerId) return { kind: 'player', entity: this.remotePlayers.get(obj.userData.playerId) };
     }
-    this.setTarget(null);
+    return null;
+  }
+
+  clickTarget(ndcX, ndcY) {
+    const hit = this.pickEntity(ndcX, ndcY);
+    if (!hit) { this.setTarget(null); return; }
+    if (hit.kind === 'mob') {
+      if (hit.entity.dead) { this.tryLoot(hit.entity); return; }
+      this.setTarget(hit.entity);
+      return;
+    }
+    if (hit.kind === 'npc') { this.interactNpc(hit.entity.id); return; }
+    if (hit.kind === 'player') this.setTarget(hit.entity);
+  }
+
+  // WoW-classic right click: enemy -> target + auto-attack, corpse -> loot,
+  // NPC -> interact, player -> target.
+  rightClickTarget(ndcX, ndcY) {
+    const hit = this.pickEntity(ndcX, ndcY);
+    if (!hit) return; // empty space: just camera steering
+    if (hit.kind === 'mob') {
+      if (hit.entity.dead) { this.tryLoot(hit.entity); return; }
+      this.setTarget(hit.entity);
+      this.autoAttack = true;
+      return;
+    }
+    if (hit.kind === 'npc') { this.interactNpc(hit.entity.id); return; }
+    if (hit.kind === 'player') this.setTarget(hit.entity);
   }
 
   handleKey(code, e) {
