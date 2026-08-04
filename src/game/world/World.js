@@ -130,7 +130,8 @@ export class World {
     this.group.name = 'world';
     scene.add(this.group);
 
-    this.colliders = [];
+    this.colliders = [];     // camera occlusion props ONLY — terrain is clamped
+                             // analytically against groundHeight(), never raycast.
     this.obstacles = [];
     this.gate = { open: false, z: GATE_Z };
     this._gateT = 0; // 0 closed, 1 fully open
@@ -251,7 +252,8 @@ export class World {
     const mesh = new THREE.Mesh(g, flat(0xffffff, { vertexColors: true }));
     mesh.receiveShadow = true;
     this.group.add(mesh);
-    this.colliders.push(mesh);
+    // Deliberately NOT a collider: the camera clamps against groundHeight()
+    // instead of raycasting these ~104k triangles every frame.
 
     // Stone-paved courtyard patch on top of the (flattened) terrain.
     const paveTex = stoneTexture('#9a917f', '#7c7466');

@@ -10,6 +10,9 @@ const WALK_SPEED = 4.4;
 const RUN_SPEED = 6.2;
 const TURN_RATE = 12;
 const GCD = 1.5;
+const QUEUE_WINDOW = 400;   // press this close to the end of a lockout and it buffers
+const QUEUE_LIFETIME = 1000; // a buffered press goes stale after this
+const AIR_ACCEL = 15;        // partial air control: steer momentum, never redirect it outright
 
 export class Player {
   constructor(game, name, cls) {
@@ -34,6 +37,7 @@ export class Player {
     this.buffs = [];   // { id, name, icon, until, stat, mult, shield? }
     this.casting = null; // { spell, start, duration, target }
     this.gcdUntil = 0;
+    this._queued = null; // { spellId, at } — press buffered during the tail of a lockout
     this.cooldowns = {}; // spellId -> readyAt
     this.attackTimer = 0;
     this.swingAnim = 0;
@@ -42,6 +46,7 @@ export class Player {
     this.stunUntil = 0;
     this.velocityY = 0;
     this.grounded = true;
+    this.airVel = new THREE.Vector3(); // horizontal velocity carried through a jump
     this.moving = false;
     this.speed = 0;
 
@@ -229,6 +234,7 @@ export class Player {
   _die() {
     this.dead = true;
     this.casting = null;
+    this._queued = null;
     this.buffs = [];
     this.model.setDead(true);
     this.game.onPlayerDeath();
@@ -239,6 +245,9 @@ export class Player {
     this.hp = Math.round(this.maxHp * 0.5);
     this.resource = this.classDef.resource === 'rage' ? 0 : Math.round(this.maxResource * 0.5);
     this.group.position.set(0, this.game.world.groundHeight(0, 10), 10);
+    this.velocityY = 0;
+    this.grounded = true;
+    this.airVel.set(0, 0, 0);
     this.model.setDead(false);
   }
 
@@ -382,8 +391,9 @@ export class Player {
   // ---- casting ----
   canCast(spell, target) {
     const now = performance.now();
-    if (this.dead || this.casting) return { ok: false, reason: 'Busy' };
-    if (now < this.gcdUntil) return { ok: false, reason: '' };
+    if (this.dead) return { ok: false, reason: 'Busy' };
+    if (this.casting) return { ok: false, reason: 'Busy', queueable: true };
+    if (now < this.gcdUntil) return { ok: false, reason: '', queueable: true };
     if ((this.cooldowns[spell.id] || 0) > now) return { ok: false, reason: 'On cooldown' };
     if (this.classDef.resource === 'rage' ? this.resource < this.spellCost(spell) : this.resource < this.spellCost(spell) && !this._clearcastReady) {
       return { ok: false, reason: `Not enough ${this.resourceName.toLowerCase()}` };
@@ -404,10 +414,18 @@ export class Player {
     const target = this.game.targetEntity;
     const check = this.canCast(spell, target);
     if (!check.ok) {
+      // Buffer the press if we are only a hair from the end of the GCD / current cast.
+      if (check.queueable) {
+        const now = performance.now();
+        const free = Math.max(this.gcdUntil, this.casting ? this.casting.start + this.casting.duration : 0);
+        if (free - now < QUEUE_WINDOW) { this._queued = { spellId, at: now }; return; }
+      }
       if (check.reason) this.game.toastOnce(check.reason, 'error');
       return;
     }
     const castTime = this.spellCastTime(spell);
+    // The GCD starts when the cast begins, not when it lands (classic).
+    this.gcdUntil = performance.now() + GCD * 1000;
     // Face target.
     if (target?.hostile && !target.dead) {
       this.group.rotation.y = Math.atan2(target.pos.x - this.pos.x, target.pos.z - this.pos.z);
@@ -423,7 +441,6 @@ export class Player {
   _executeSpell(spell, target) {
     if (!this.spendResource(spell)) return;
     const now = performance.now();
-    this.gcdUntil = now + GCD * 1000;
     if (spell.cooldown) this.cooldowns[spell.id] = now + spell.cooldown * 1000;
     this._enterCombat();
     this.eating = false;
@@ -592,6 +609,13 @@ export class Player {
       }
     }
 
+    // Fire a buffered press the moment the lockout ends (pop first — never retry twice).
+    if (this._queued && !this.casting && now >= this.gcdUntil) {
+      const q = this._queued;
+      this._queued = null;
+      if (now - q.at < QUEUE_LIFETIME) this.startCast(q.spellId);
+    }
+
     // ---- movement ----
     const input = g.input;
     const stunned = now < this.stunUntil;
@@ -603,8 +627,7 @@ export class Player {
       if (input.down('KeyD')) moveX -= 1;
     }
     const isMoving = (moveX !== 0 || moveZ !== 0);
-    this.moving = isMoving;
-    this.speed = isMoving ? RUN_SPEED : 0;
+    let step = null;
 
     if (isMoving) {
       this.eating = false;
@@ -627,12 +650,33 @@ export class Player {
       }
       const spd = input.rmb && moveZ < 0 ? WALK_SPEED * 0.6 : RUN_SPEED;
       const fwd = new THREE.Vector3(Math.sin(this.group.rotation.y), 0, Math.cos(this.group.rotation.y));
-      let step;
-      if (input.rmb) {
-        step = new THREE.Vector3(wx, 0, wz).normalize().multiplyScalar(spd * dt);
+      const want = input.rmb
+        ? new THREE.Vector3(wx, 0, wz).normalize().multiplyScalar(spd)
+        : fwd.multiplyScalar(spd);
+      if (this.grounded) {
+        // Ground movement is instant, and its velocity is what carries into a jump.
+        this.airVel.copy(want);
+        step = want.clone().multiplyScalar(dt);
       } else {
-        step = fwd.multiplyScalar(spd * dt);
+        // Airborne: partial authority only — nudge the carried momentum toward the input.
+        const rate = AIR_ACCEL * dt;
+        this.airVel.x += THREE.MathUtils.clamp(want.x - this.airVel.x, -rate, rate);
+        this.airVel.z += THREE.MathUtils.clamp(want.z - this.airVel.z, -rate, rate);
       }
+      // Cancel cast on move (classic) — an unfinished cast refunds its GCD.
+      if (this.casting && !this.casting.spell.channel) {
+        this.casting = null;
+        this.gcdUntil = Math.min(this.gcdUntil, now);
+      }
+    } else if (this.grounded) {
+      this.airVel.set(0, 0, 0); // standing still means a standing jump (no air friction in flight)
+    }
+    if (!this.grounded) step = this.airVel.clone().multiplyScalar(dt);
+
+    this.moving = this.grounded ? isMoving : this.airVel.length() > 0.5;
+    this.speed = this.moving ? RUN_SPEED : 0;
+
+    if (step) {
       const nx = this.pos.x + step.x;
       const nz = this.pos.z + step.z;
       // Axis-separated sliding: try full step, then each axis alone.
@@ -641,11 +685,13 @@ export class Player {
         this.pos.z = THREE.MathUtils.clamp(nz, -555, 20);
       } else if (!g.collides(nx, this.pos.z, 0.45, this.pos.x, this.pos.z)) {
         this.pos.x = THREE.MathUtils.clamp(nx, -170, 170);
+        this.airVel.z = 0;
       } else if (!g.collides(this.pos.x, nz, 0.45, this.pos.x, this.pos.z)) {
         this.pos.z = THREE.MathUtils.clamp(nz, -555, 20);
+        this.airVel.x = 0;
+      } else {
+        this.airVel.set(0, 0, 0);
       }
-      // Cancel cast on move (classic).
-      if (this.casting && !this.casting.spell.channel) this.casting = null;
     }
 
     // Jump / gravity.
@@ -689,7 +735,7 @@ export class Player {
     }
 
     this.model.animate({
-      moving: isMoving, speed: this.speed,
+      moving: this.moving, speed: this.speed,
       attacking, casting: !!this.casting,
       dead: false, stunned,
     }, dt, t);

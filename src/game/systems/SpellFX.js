@@ -46,14 +46,14 @@ export class SpellFX {
     return p;
   }
 
-  fireProjectile({ from, to, school = 'fire', speed = 28, onHit }) {
+  fireProjectile({ from, to, school = 'fire', speed = 28, onHit, track }) {
     const color = SCHOOL_COLORS[school] || SCHOOL_COLORS.fire;
     const p = this._getProjectile(color);
     p.group.position.copy(from);
     p.group.visible = true;
     this.projectiles.push({
       ...p, from: from.clone(), to: to.clone(),
-      dist: from.distanceTo(to), traveled: 0, speed, onHit, color,
+      dist: from.distanceTo(to), traveled: 0, speed, onHit, color, school, track,
     });
   }
 

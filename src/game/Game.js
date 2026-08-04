@@ -14,7 +14,7 @@ import { SpellFX } from './systems/SpellFX.js';
 import { audio } from './audio/AudioEngine.js';
 import { MOBS, SPAWN_AREAS } from './data/mobs.js';
 import { NPCS, QUESTS, QUEST_ORDER, questsForNpc, isQuestComplete, freshQuestState } from './data/quests.js';
-import { SPELLS, xpToNext, spellsKnownAt } from './data/classes.js';
+import { SPELLS, TALENTS, xpToNext, spellsKnownAt } from './data/classes.js';
 import { ITEM_TEMPLATES, makeItem, RARITY } from './data/items.js';
 import { useStore } from '../state/store.js';
 
@@ -151,9 +151,10 @@ export class Game {
   // ---------- targeting ----------
   setTarget(entity) {
     this.target = entity;
-    this.autoAttack = false;
+    // Switching targets keeps you swinging (classic); dropping the target stops it.
+    if (!entity) this.autoAttack = false;
     this.syncTarget();
-    this.audio.play('click');
+    if (entity) this.audio.play('click');
   }
 
   tabTarget() {
@@ -175,7 +176,9 @@ export class Game {
     this.autoAttack = true;
   }
 
-  // Raycast the entity under the cursor: { kind: 'mob'|'npc'|'player', entity } | null
+  // Raycast the entity under the cursor: { kind: 'mob'|'npc'|'player', entity } | null.
+  // Never returns a hit whose entity has already been removed (e.g. a remote
+  // player dropped on 'leave' whose mesh is still in the scene this frame).
   pickEntity(ndcX, ndcY) {
     this._raycaster.setFromCamera({ x: ndcX, y: ndcY }, this.engine.camera);
     const groups = [
@@ -188,16 +191,24 @@ export class Game {
       let obj = hit.object;
       while (obj && !obj.userData.mobId && !obj.userData.npcId && !obj.userData.playerId) obj = obj.parent;
       if (!obj) continue;
-      if (obj.userData.mobId) return { kind: 'mob', entity: this.mobs.get(obj.userData.mobId) };
-      if (obj.userData.npcId) return { kind: 'npc', entity: this.npcs.get(obj.userData.npcId) };
-      if (obj.userData.playerId) return { kind: 'player', entity: this.remotePlayers.get(obj.userData.playerId) };
+      if (obj.userData.mobId) {
+        const mob = this.mobs.get(obj.userData.mobId);
+        if (mob) return { kind: 'mob', entity: mob };
+      } else if (obj.userData.npcId) {
+        const npc = this.npcs.get(obj.userData.npcId);
+        if (npc) return { kind: 'npc', entity: npc };
+      } else if (obj.userData.playerId) {
+        const rp = this.remotePlayers.get(obj.userData.playerId);
+        if (rp) return { kind: 'player', entity: rp };
+      }
     }
     return null;
   }
 
   clickTarget(ndcX, ndcY) {
     const hit = this.pickEntity(ndcX, ndcY);
-    if (!hit) { this.setTarget(null); return; }
+    // Missing the world keeps the current target (Escape clears it).
+    if (!hit) return;
     if (hit.kind === 'mob') {
       if (hit.entity.dead) { this.tryLoot(hit.entity); return; }
       this.setTarget(hit.entity);
@@ -617,11 +628,21 @@ export class Game {
   // ---------- combat intents ----------
   castSlot(slotIndex) {
     const spellId = this.player.actionBar[slotIndex];
-    if (spellId) this.player.startCast(spellId);
+    if (!spellId) return;
+    const p = this.player;
+    // startCast() is silent about success; a new cast bar or a fresh GCD means it took.
+    const wasCasting = p.casting, wasGcd = p.gcdUntil;
+    p.startCast(spellId);
+    if (p.casting === wasCasting && p.gcdUntil === wasGcd) return;
+    // Classic: using an offensive ability turns your auto-attack on.
+    const spell = SPELLS[spellId];
+    const t = this.target;
+    if ((spell?.damage || spell?.dot) && t?.hostile && !t.dead) this.autoAttack = true;
   }
 
   // ---------- death ----------
   onPlayerDeath() {
+    this.autoAttack = false;
     this.audio.play('death');
     this.addChat({ from: null, text: 'You have died. Release to return to the abbey.', channel: 'sys' });
     this.syncStore(true);
@@ -821,7 +842,7 @@ export class Game {
     this.spellFX.update(dt, (tracked) => tracked.dead ? null : tracked.pos.clone().add(new THREE.Vector3(0, tracked.height * 0.6, 0)));
     this.world.setShadowTarget(p.pos);
     this.world.update(dt, t);
-    this.cameraRig.update(p.pos, dt, this.world.colliders);
+    this.cameraRig.update(p.pos, dt, this.world);
 
     // Zone changes.
     const zone = this.world.zoneAt(p.pos);

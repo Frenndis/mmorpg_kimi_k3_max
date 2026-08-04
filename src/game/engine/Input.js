@@ -2,6 +2,9 @@
 // WASD move, hold right-mouse (or left on empty space) to steer camera,
 // wheel zoom, space jump. Digit keys map to action bar via callback.
 
+// Pixels of right-drag before the press counts as a camera turn instead of a click.
+const RMB_CLICK_SLOP = 5;
+
 export class Input {
   constructor(domElement) {
     this.dom = domElement;
@@ -11,6 +14,8 @@ export class Input {
     this.wheel = 0;
     this.rmb = false;
     this.lmb = false;
+    this.rmbNdc = { x: 0, y: 0 }; // cursor at right-press, captured before pointer lock
+    this.rmbDrag = 0;
     this.pointerLocked = false;
     this.onAction = null;   // (slotIndex) => {}
     this.onTab = null;      // () => {}
@@ -36,12 +41,15 @@ export class Input {
       const x = ((e.clientX - r.left) / r.width) * 2 - 1;
       const y = -(((e.clientY - r.top) / r.height) * 2 - 1);
       if (e.button === 2) {
+        // The smart action fires on mouseup, and only if the press didn't turn
+        // the camera. NDC must be captured here: pointer lock freezes clientX/Y.
         this.rmb = true;
+        this.rmbNdc.x = x; this.rmbNdc.y = y;
+        this.rmbDrag = 0;
         try {
           const p = this.dom.requestPointerLock?.();
           if (p?.catch) p.catch(() => {});
         } catch { /* headless/unsupported */ }
-        this.onRightClick?.(x, y);
       }
       if (e.button === 0) {
         this.lmb = true;
@@ -49,10 +57,16 @@ export class Input {
       }
     });
     window.addEventListener('mouseup', (e) => {
-      if (e.button === 2) { this.rmb = false; if (!this.lmbDrag) document.exitPointerLock?.(); }
+      if (e.button === 2) {
+        const wasDown = this.rmb;
+        this.rmb = false;
+        document.exitPointerLock?.();
+        if (wasDown && this.rmbDrag < RMB_CLICK_SLOP) this.onRightClick?.(this.rmbNdc.x, this.rmbNdc.y);
+      }
       if (e.button === 0) this.lmb = false;
     });
     window.addEventListener('mousemove', (e) => {
+      if (this.rmb) this.rmbDrag += Math.abs(e.movementX) + Math.abs(e.movementY);
       if (this.rmb || document.pointerLockElement === this.dom) {
         this.mouseDX += e.movementX;
         this.mouseDY += e.movementY;

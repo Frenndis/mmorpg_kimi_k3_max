@@ -80,7 +80,12 @@ wss.on('connection', (ws, req) => {
     } catch {
       return;
     }
-    handleMessage(ws, msg);
+    if (!msg || typeof msg !== 'object') return;
+    try {
+      handleMessage(ws, msg);
+    } catch (err) {
+      console.error('[server] handleMessage error:', err);
+    }
   });
 
   ws.on('close', () => {
