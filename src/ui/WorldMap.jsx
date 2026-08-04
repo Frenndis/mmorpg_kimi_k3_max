@@ -102,10 +102,14 @@ function paintTerrain() {
 // Terrain is static for the whole session — compute it once, lazily,
 // and reuse across map openings (painting is 208k heightfield samples).
 let _terrainCanvas = null
-function terrainCanvas() {
+export function terrainCanvas() {
   if (!_terrainCanvas) _terrainCanvas = paintTerrain()
   return _terrainCanvas
 }
+
+// Shared world→pixel transform for the full terrain canvas.
+export const MAP_BOUNDS = { X0, X1, Z0, Z1, W, H }
+export function worldToMapPx(x, z) { return [x - X0, Z0 - z] }
 
 export default function WorldMap() {
   const open = useStore((s) => s.windows.map)

@@ -20,6 +20,7 @@ import HelpWindow from './HelpWindow.jsx'
 import QuestTracker from './QuestTracker.jsx'
 import WorldMap from './WorldMap.jsx'
 import QuestPing from './QuestPing.jsx'
+import Minimap from './Minimap.jsx'
 
 export default function HUD() {
   return (
@@ -39,6 +40,7 @@ export default function HUD() {
           <ActionBar />
         </div>
         <MenuBar />
+        <Minimap />
         <QuestTracker />
       </div>
       {/* z-20: windows */}
