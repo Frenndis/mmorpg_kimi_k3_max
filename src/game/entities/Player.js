@@ -13,9 +13,15 @@ const GCD = 1.5;
 const QUEUE_WINDOW = 400;   // press this close to the end of a lockout and it buffers
 const QUEUE_LIFETIME = 1000; // a buffered press goes stale after this
 const AIR_ACCEL = 15;        // partial air control: steer momentum, never redirect it outright
+const JUMP_SPEED = 7.6;      // with GRAVITY 22: 1.31m apex, 0.69s hang — a jump you can aim
+const GRAVITY = 22;
+const GROUND_SNAP_TOLERANCE = 0.6; // ground drop a walking step may swallow before it becomes a fall
+const MOVE_RADIUS = 0.45;    // player collision radius
+const SWEEP_STEP = 0.4;      // gap-closer march increment (charge/blink)
 const SWING_IMPACT = 350;    // ms into the swing animation where the weapon visually connects
 const RANGE_GRACE = 2;       // slack before an in-progress cast breaks on distance
 const LAND_SQUASH = 0.12;    // seconds of knee-bend after touching down
+const BOUND_X = 170, BOUND_Z_MIN = -555, BOUND_Z_MAX = 20;
 
 export class Player {
   constructor(game, name, cls) {
@@ -55,6 +61,9 @@ export class Player {
     this.moving = false;
     this.speed = 0;
     this.turning = false;
+    // Scratch — the movement block runs every frame and must not allocate.
+    this._want = new THREE.Vector3();
+    this._step = new THREE.Vector3();
 
     // Starter gear.
     const starterWeapon = { warrior: 'wornSword', mage: 'wornStaff', priest: 'wornMace' }[cls];
@@ -473,26 +482,23 @@ export class Player {
     const isCrit = Math.random() < this.crit;
 
     if (spell.charge && target) {
-      // Dash to target.
+      // Dash to target — swept, so a charge into a tree ends at the tree
+      // instead of through it.
       const dir = new THREE.Vector3().subVectors(target.pos, this.pos);
       dir.y = 0;
       const dist = Math.max(0, dir.length() - 2);
       dir.normalize();
-      this.pos.add(dir.multiplyScalar(dist));
-      this.pos.y = g.world.groundHeight(this.pos.x, this.pos.z);
+      this._sweepTo(dir, dist);
       target.stunUntil = now + (spell.stun * (this.ts.juggernaut ? 1.5 : 1)) * 1000;
       this.gainRage(spell.generatesRage + (this.ts.juggernaut ? 10 : 0));
       g.audio.play('charge');
       return;
     }
     if (spell.blink) {
+      // Also swept: blink used to be all-or-nothing on the destination, so it
+      // either failed outright or skipped over whatever stood between.
       const dir = new THREE.Vector3(Math.sin(this.group.rotation.y), 0, Math.cos(this.group.rotation.y));
-      const nx = this.pos.x + dir.x * spell.blink;
-      const nz = this.pos.z + dir.z * spell.blink;
-      if (!g.collides(nx, nz, 0.5)) {
-        this.pos.x = nx; this.pos.z = nz;
-        this.pos.y = g.world.groundHeight(nx, nz);
-      }
+      this._sweepTo(dir, spell.blink);
       if (this.ts.blinkShield) this.addBuff({ id: 'blinkShield', name: 'Ice Barrier', icon: '🔰', until: now + 20000, absorb: this.ts.blinkShield });
       g.audio.play('blink');
       return;
@@ -579,6 +585,24 @@ export class Player {
     if (spell.generatesRage) this.gainRage(spell.generatesRage);
   }
 
+  // March a gap-closer along `dir` in fixed increments, stopping at the first
+  // blocked one. Game.collides() reads the gate rule off the live player
+  // position, which is exactly what we are advancing, so it covers both the
+  // gate and the obstacles as the sweep walks.
+  _sweepTo(dir, dist) {
+    const g = this.game;
+    for (let travelled = 0; travelled < dist;) {
+      const s = Math.min(SWEEP_STEP, dist - travelled);
+      const nx = this.pos.x + dir.x * s;
+      const nz = this.pos.z + dir.z * s;
+      if (g.collides(nx, nz, MOVE_RADIUS, this.pos.x, this.pos.z)) break;
+      this.pos.x = THREE.MathUtils.clamp(nx, -BOUND_X, BOUND_X);
+      this.pos.z = THREE.MathUtils.clamp(nz, BOUND_Z_MIN, BOUND_Z_MAX);
+      travelled += s;
+    }
+    this.pos.y = g.world.groundHeight(this.pos.x, this.pos.z);
+  }
+
   // ---- per-frame ----
   update(dt, t) {
     const g = this.game;
@@ -655,8 +679,9 @@ export class Player {
     }
 
     // ---- movement ----
-    // Classic WoW scheme: A/D TURN the character (camera follows behind),
-    // Q/E strafe, W/S forward/backpedal. RMB held: camera-relative steer.
+    // Classic WoW scheme: A/D TURN the character (the camera is welded behind
+    // it), Q/E strafe, W/S forward/backpedal. RMB held: the mouse takes over
+    // turning and A/D become strafe keys.
     const input = g.input;
     const stunned = now < this.stunUntil;
     let moveX = 0, moveZ = 0;
@@ -676,7 +701,8 @@ export class Player {
     this.turning = turn !== 0;
     if (this.turning) this.group.rotation.y += turn * TURN_SPEED * dt;
     const isMoving = (moveX !== 0 || moveZ !== 0);
-    const backpedal = moveZ < 0 && moveX === 0;
+    // Any backward component is a backpedal — S+Q used to leak full run speed.
+    const backpedal = moveZ < 0;
     let step = null;
     let moveSpeed = 0; // the speed actually in use this frame — drives the walk cycle and the net
 
@@ -684,27 +710,19 @@ export class Player {
       this.eating = false;
       this.drinking = false;
       moveSpeed = backpedal ? BACKPEDAL_SPEED : RUN_SPEED;
-      let want;
-      if (input.rmb) {
-        // Camera-relative steer: character faces the camera direction.
-        const yaw = g.cameraRig.yaw;
-        const sin = Math.sin(yaw), cos = Math.cos(yaw);
-        const wx = -moveZ * sin - moveX * cos;
-        const wz = -moveZ * cos + moveX * sin;
-        this.group.rotation.y = yaw + Math.PI;
-        want = new THREE.Vector3(wx, 0, wz).normalize().multiplyScalar(moveSpeed);
-      } else {
-        // Character-space movement: facing stays, W forward / S back / Q,E side.
-        const ry = this.group.rotation.y;
-        want = new THREE.Vector3(
-          Math.sin(ry) * moveZ + Math.cos(ry) * moveX, 0,
-          Math.cos(ry) * moveZ - Math.sin(ry) * moveX,
-        ).normalize().multiplyScalar(moveSpeed);
-      }
+      // Always character-space: facing stays, W forward / S back / Q,E (and
+      // A,D under RMB) sideways. RMB steers the character itself now, so there
+      // is no separate camera-relative branch to pop the facing on the first
+      // frame of movement.
+      const ry = this.group.rotation.y;
+      const want = this._want.set(
+        Math.sin(ry) * moveZ + Math.cos(ry) * moveX, 0,
+        Math.cos(ry) * moveZ - Math.sin(ry) * moveX,
+      ).normalize().multiplyScalar(moveSpeed);
       if (this.grounded) {
         // Ground movement is instant, and its velocity is what carries into a jump.
         this.airVel.copy(want);
-        step = want.clone().multiplyScalar(dt);
+        step = this._step.copy(want).multiplyScalar(dt);
       } else {
         // Airborne: partial authority only — nudge the carried momentum toward the input.
         const rate = AIR_ACCEL * dt;
@@ -716,47 +734,65 @@ export class Player {
     } else if (this.grounded) {
       this.airVel.set(0, 0, 0); // standing still means a standing jump (no air friction in flight)
     }
-    if (!this.grounded) step = this.airVel.clone().multiplyScalar(dt);
+    if (!this.grounded) step = this._step.copy(this.airVel).multiplyScalar(dt);
 
     this.moving = this.grounded ? isMoving : this.airVel.length() > 0.5;
     this.speed = this.moving ? (this.grounded ? moveSpeed : this.airVel.length()) : 0;
 
     if (step) {
-      const nx = this.pos.x + step.x;
-      const nz = this.pos.z + step.z;
-      // Axis-separated sliding: try full step, then each axis alone.
-      if (!g.collides(nx, nz, 0.45, this.pos.x, this.pos.z)) {
-        this.pos.x = THREE.MathUtils.clamp(nx, -170, 170);
-        this.pos.z = THREE.MathUtils.clamp(nz, -555, 20);
-      } else if (!g.collides(nx, this.pos.z, 0.45, this.pos.x, this.pos.z)) {
-        this.pos.x = THREE.MathUtils.clamp(nx, -170, 170);
-        this.airVel.z = 0;
-      } else if (!g.collides(this.pos.x, nz, 0.45, this.pos.x, this.pos.z)) {
-        this.pos.z = THREE.MathUtils.clamp(nz, -555, 20);
-        this.airVel.x = 0;
-      } else {
-        this.airVel.set(0, 0, 0);
+      const prevX = this.pos.x, prevZ = this.pos.z;
+      let sx = step.x, sz = step.z;
+      // The gate is a plane, not a circle: while it is shut, only the crossing
+      // component of the step dies — sliding along the gate still works.
+      if (g.world.isGateClosed() && Math.abs(prevX + sx) < 6) {
+        const gz = g.world.gate.z;
+        if ((prevZ > gz && prevZ + sz <= gz) || (prevZ < gz && prevZ + sz >= gz)) sz = 0;
+      }
+      // Take the step, then push back out of whatever it entered. Sliding falls
+      // out of the geometry instead of being spelled out per axis, so a glancing
+      // run at a tree scrapes past it rather than stopping dead.
+      this.pos.x = prevX + sx;
+      this.pos.z = prevZ + sz;
+      g.depenetrate(this.pos, MOVE_RADIUS);
+      this.pos.x = THREE.MathUtils.clamp(this.pos.x, -BOUND_X, BOUND_X);
+      this.pos.z = THREE.MathUtils.clamp(this.pos.z, BOUND_Z_MIN, BOUND_Z_MAX);
+      if (!this.grounded && dt > 0) {
+        // Airborne momentum is derived from what actually happened, not from
+        // what was asked for: clipping a wall mid-jump bleeds exactly the
+        // component the wall took.
+        this.airVel.x = (this.pos.x - prevX) / dt;
+        this.airVel.z = (this.pos.z - prevZ) / dt;
       }
     }
 
-    // Jump / gravity.
+    // Jump / gravity. Gravity integrates EVERY frame, so `grounded` is
+    // something the ground has to keep giving you: lose more than
+    // GROUND_SNAP_TOLERANCE of it under a single step and you fall — no jump
+    // required — carrying your run velocity instead of floating down.
     const groundY = g.world.groundHeight(this.pos.x, this.pos.z);
     if (input.down('Space') && this.grounded && !stunned) {
-      this.velocityY = 6.55;
+      this.velocityY = JUMP_SPEED;
       this.grounded = false;
     }
-    if (!this.grounded) {
-      this.velocityY -= 22 * dt;
-      this.pos.y += this.velocityY * dt;
-      if (this.pos.y <= groundY) {
-        this.pos.y = groundY;
-        this.grounded = true;
-        this.velocityY = 0;
+    const wasAirborne = !this.grounded;
+    this.velocityY -= GRAVITY * dt;
+    this.pos.y += this.velocityY * dt;
+    if (this.pos.y <= groundY) {
+      const impact = this.velocityY;
+      this.pos.y = groundY;
+      this.velocityY = 0;
+      this.grounded = true;
+      // Only a real arrival squashes — this branch also fires every frame you
+      // crest a hill, and that must stay silent.
+      if (wasAirborne && impact < -2) {
         this._landSquash = LAND_SQUASH;
         g.audio.play('land');
       }
+    } else if (this.grounded && this.velocityY <= 0 && this.pos.y - groundY <= GROUND_SNAP_TOLERANCE) {
+      this.pos.y = groundY;   // walking downhill stays glued
+      this.velocityY = 0;
     } else {
-      this.pos.y = THREE.MathUtils.lerp(this.pos.y, groundY, Math.min(1, 20 * dt));
+      this.grounded = false;  // the ground dropped out from under the step
     }
     // Landing squash: drop to 0.9 on impact, spring back to exactly 1.
     if (this._landSquash > 0) {

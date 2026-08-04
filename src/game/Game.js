@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { Engine } from './engine/Engine.js';
 import { Input } from './engine/Input.js';
-import { CameraRig } from './engine/CameraRig.js';
+import { CameraRig, MOUSE_YAW } from './engine/CameraRig.js';
 import { World } from './world/World.js';
 import { Player } from './entities/Player.js';
 import { Mob } from './entities/Mob.js';
@@ -19,6 +19,7 @@ import { ITEM_TEMPLATES, makeItem, RARITY } from './data/items.js';
 import { useStore } from '../state/store.js';
 
 const INTERACT_RANGE = 4;
+const DEPEN_PASSES = 3;   // depenetration sweeps per move (a corner needs more than one)
 const SAVE_KEY = 'emberfall_save_v1';
 const WS_URL = `ws://${location.hostname}:8791`;
 
@@ -271,6 +272,30 @@ export class Game {
       }
     }
     return false;
+  }
+
+  // Push a point out of every obstacle it overlaps, onto the exact contact
+  // ring. This is what makes movement SLIDE: the step lands wherever it lands
+  // and the radial correction eats only the component that went into the
+  // circle, instead of an axis test cancelling the whole move against a tree.
+  // Mutates the passed {x, z} — no allocation, called every frame.
+  depenetrate(p, radius) {
+    for (let pass = 0; pass < DEPEN_PASSES; pass++) {
+      let touched = false;
+      for (const o of this.world.obstacles) {
+        const dx = p.x - o.x, dz = p.z - o.z;
+        const rr = o.r + radius;
+        const d2 = dx * dx + dz * dz;
+        if (d2 >= rr * rr) continue;
+        touched = true;
+        // Dead centre has no normal to push along — pick an axis and move on.
+        if (d2 < 1e-8) { p.x = o.x + rr; continue; }
+        const d = Math.sqrt(d2);
+        p.x = o.x + (dx / d) * rr;
+        p.z = o.z + (dz / d) * rr;
+      }
+      if (!touched) break; // settled early — most frames touch nothing at all
+    }
   }
 
   // ---------- interaction ----------
@@ -850,23 +875,18 @@ export class Game {
     if (!this._started) return;
     const p = this.player;
 
-    // Camera look: LMB drag = WoW look-around (character stays put),
-    // RMB drag = steer. Wheel zoom always.
+    // Mouse look. RMB drag steers the CHARACTER — the camera is welded behind
+    // the facing, so steering and looking are the same act and there is no
+    // facing pop the moment you start moving. LMB drag orbits the rig alone.
+    // Both apply 1:1; pitch is shared.
     const look = this.input.consumeLook();
-    if (this.input.rmb || this.input.lmb || this.input.pointerLocked) {
-      this.cameraRig.applyLook(look.dx, look.dy, 0);
+    if (this.input.rmb) {
+      p.group.rotation.y -= look.dx * MOUSE_YAW;
+      this.cameraRig.applyPitch(look.dy);
+    } else if (this.input.lmb) {
+      this.cameraRig.applyOrbit(look.dx, look.dy);
     }
-    if (look.wheel) this.cameraRig.applyLook(0, 0, look.wheel);
-
-    // WoW camera follow: while moving or turning (and not dragging the
-    // camera with either button), swing the camera back behind the character.
-    if ((p.moving || p.turning) && !this.input.rmb && !this.input.lmb) {
-      const wantYaw = p.group.rotation.y + Math.PI;
-      let d = wantYaw - this.cameraRig.yaw;
-      while (d > Math.PI) d -= Math.PI * 2;
-      while (d < -Math.PI) d += Math.PI * 2;
-      this.cameraRig.yaw += d * Math.min(1, 4.5 * dt);
-    }
+    if (look.wheel) this.cameraRig.zoom(look.wheel);
 
     p.update(dt, t);
     for (const mob of this.mobs.values()) mob.update(dt, t);
@@ -876,7 +896,10 @@ export class Game {
     this.spellFX.update(dt, (tracked) => tracked.dead ? null : tracked.pos.clone().add(new THREE.Vector3(0, tracked.height * 0.6, 0)));
     this.world.setShadowTarget(p.pos);
     this.world.update(dt, t);
-    this.cameraRig.update(p.pos, dt, this.world);
+    // An LMB orbit offset bleeds back to directly-behind once you move — but
+    // never while merely turning, which the weld already handles.
+    if (p.moving && !this.input.lmb) this.cameraRig.recenter(dt);
+    this.cameraRig.update(p.pos, p.group.rotation.y, dt, this.world);
 
     // Zone changes.
     const zone = this.world.zoneAt(p.pos);

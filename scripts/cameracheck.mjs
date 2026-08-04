@@ -1,7 +1,7 @@
 // Camera behavior verification (WoW scheme):
-// 1. LMB drag = look around, character does NOT turn.
-// 2. A/D turns the character; camera swings back behind while turning/moving.
-// 3. Q/E strafes in character space; facing unchanged; camera follows behind.
+// 1. LMB drag = orbit the camera, character does NOT turn.
+// 2. A/D turns the character; the camera is welded to the turn (zero trail).
+// 3. Q/E strafes in character space; facing unchanged; moving recenters the orbit.
 // Usage: node scripts/cameracheck.mjs
 import { chromium } from 'playwright';
 import { spawn, execSync } from 'node:child_process';
@@ -63,7 +63,7 @@ check('LMB drag rotates camera', angDiff(after1.yaw, before1.yaw) > 0.3, `yaw ${
 check('LMB drag does NOT turn character', angDiff(after1.ry, before1.ry) < 0.02, `ry ${before1.ry.toFixed(2)} -> ${after1.ry.toFixed(2)}`);
 await page.screenshot({ path: 'shots/18-lmb-look.png' });
 
-// 2. A turns the character; camera follows behind.
+// 2. A turns the character; the camera is welded to the turn.
 const before2 = await snap();
 await page.keyboard.down('a');
 await page.waitForTimeout(600);
@@ -71,8 +71,15 @@ await page.keyboard.up('a');
 await page.waitForTimeout(1200); // camera follow settles
 const after2 = await snap();
 check('A turns the character left', angDiff(after2.ry, before2.ry) > 0.5, `ry ${before2.ry.toFixed(2)} -> ${after2.ry.toFixed(2)}`);
-const behindErr = angDiff(after2.yaw, after2.ry + Math.PI);
-check('camera follows behind character', behindErr < 0.3, `err ${behindErr.toFixed(3)} rad`);
+// Was `angDiff(after2.yaw, after2.ry + PI) < 0.3`: that measured how far the old
+// 4.5 rad/s follow had CHASED the character after a 1.2s settle, and it only
+// passed because the chase also swallowed step 1's LMB offset. Camera yaw is now
+// derived from the character's facing, so a turn carries the camera with it at
+// zero trail while the orbit offset you dialed in survives the turn (it bleeds
+// off when you MOVE — see 'camera behind after strafe' below). Same property,
+// measured directly instead of through a settle window, six times tighter.
+const trail = angDiff(after2.yaw - after2.ry, before2.yaw - before2.ry);
+check('camera welded to the turn (zero trail)', trail < 0.05, `trail ${trail.toFixed(4)} rad`);
 
 // 3. Q strafes sideways in character space; facing unchanged; camera follows.
 const before3 = await snap();

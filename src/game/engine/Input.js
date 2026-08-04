@@ -1,9 +1,12 @@
 // Keyboard + mouse input state, WoW-style:
-// WASD move, hold right-mouse (or left on empty space) to steer camera,
-// wheel zoom, space jump. Digit keys map to action bar via callback.
+// WASD move, hold right-mouse to steer the character (pointer-locked), hold
+// left-mouse to orbit the camera around it, wheel zoom, space jump. Digit keys
+// map to the action bar via callback.
 
-// Pixels of right-drag before the press counts as a camera turn instead of a click.
-const RMB_CLICK_SLOP = 5;
+// Pixels of drag before a press counts as a camera move instead of a click.
+// Both buttons drive the camera now (RMB steers the character, LMB orbits), so
+// both discriminate the same way: the click fires on mouseup, or not at all.
+const CLICK_SLOP = 5;
 
 export class Input {
   constructor(domElement) {
@@ -16,6 +19,8 @@ export class Input {
     this.lmb = false;
     this.rmbNdc = { x: 0, y: 0 }; // cursor at right-press, captured before pointer lock
     this.rmbDrag = 0;
+    this.lmbNdc = { x: 0, y: 0 };
+    this.lmbDrag = 0;
     this.pointerLocked = false;
     this.onAction = null;   // (slotIndex) => {}
     this.onTab = null;      // () => {}
@@ -59,8 +64,11 @@ export class Input {
         } catch { /* headless/unsupported */ }
       }
       if (e.button === 0) {
+        // Same deal on the left: a press that ends up orbiting the camera must
+        // not also pick a target, so targeting waits for mouseup.
         this.lmb = true;
-        this.onClick?.(x, y, e.button);
+        this.lmbNdc.x = x; this.lmbNdc.y = y;
+        this.lmbDrag = 0;
       }
     });
     window.addEventListener('mouseup', (e) => {
@@ -68,19 +76,32 @@ export class Input {
         const wasDown = this.rmb;
         this.rmb = false;
         document.exitPointerLock?.();
-        if (wasDown && this.rmbDrag < RMB_CLICK_SLOP) this.onRightClick?.(this.rmbNdc.x, this.rmbNdc.y);
+        if (wasDown && this.rmbDrag < CLICK_SLOP) this.onRightClick?.(this.rmbNdc.x, this.rmbNdc.y);
       }
-      if (e.button === 0) this.lmb = false;
+      if (e.button === 0) {
+        const wasDown = this.lmb;
+        this.lmb = false;
+        if (wasDown && this.lmbDrag < CLICK_SLOP) this.onClick?.(this.lmbNdc.x, this.lmbNdc.y, 0);
+      }
     });
     window.addEventListener('mousemove', (e) => {
       if (this.rmb) this.rmbDrag += Math.abs(e.movementX) + Math.abs(e.movementY);
-      // LMB drag = WoW look-around (character stays put); RMB drag = steer.
+      if (this.lmb) this.lmbDrag += Math.abs(e.movementX) + Math.abs(e.movementY);
+      // Either button feeds the same delta; Game routes it (LMB orbits the
+      // camera, RMB turns the character).
       if (this.rmb || this.lmb || document.pointerLockElement === this.dom) {
         this.mouseDX += e.movementX;
         this.mouseDY += e.movementY;
       }
     });
-    this.dom.addEventListener('wheel', (e) => { this.wheel += e.deltaY; e.preventDefault(); }, { passive: false });
+    // Wheel deltas are unitless garbage across devices: normalize to notches
+    // (deltaMode 0 = pixels, 1 = lines, 2 = pages) and cap what one event can
+    // contribute, so a trackpad flick can't hurl the camera to max zoom.
+    this.dom.addEventListener('wheel', (e) => {
+      const notch = e.deltaMode === 1 ? e.deltaY / 3 : e.deltaMode === 2 ? e.deltaY : e.deltaY / 100;
+      this.wheel += Math.max(-3, Math.min(3, notch));
+      e.preventDefault();
+    }, { passive: false });
     this.dom.addEventListener('contextmenu', (e) => e.preventDefault());
     document.addEventListener('pointerlockchange', () => {
       this.pointerLocked = document.pointerLockElement === this.dom;
