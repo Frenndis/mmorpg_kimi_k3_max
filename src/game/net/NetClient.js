@@ -63,6 +63,10 @@ export class NetClient {
         } catch {
           return;
         }
+        // Mirror of the server's parse guard: a malformed/hostile peer (or a
+        // future non-strict server) could send null, an array, or a bare
+        // primitive — all valid JSON but not a dispatchable message.
+        if (!msg || typeof msg !== 'object' || Array.isArray(msg) || typeof msg.t !== 'string') return;
         if (!settled) {
           if (msg.t === 'welcome') {
             settled = true;
