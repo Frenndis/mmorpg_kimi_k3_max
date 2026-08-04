@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useStore } from '../state/store.js'
 import { getGame } from '../game/Game.js'
 import { SPELLS } from '../game/data/classes.js'
@@ -62,14 +62,19 @@ export default function ActionBar() {
   const gcdUntil = useStore((s) => s.gcdUntil)
   const [now, setNow] = useState(() => performance.now())
   const [tip, setTip] = useState(null) // spell object currently hovered
+  const wasActive = useRef(false)
 
-  // Tick ~10Hz while any cooldown/GCD is active so sweeps animate.
+  // Tick ~10Hz while any cooldown/GCD is active so sweeps animate. Also fire
+  // one final tick on the active→inactive transition — otherwise the last
+  // stored `now` (from the tick just before expiry) stays < gcdUntil/readyAt
+  // forever once we stop ticking, freezing a dark sweep wedge on the slot.
   useEffect(() => {
     const id = setInterval(() => {
       const t = performance.now()
       const s = useStore.getState()
       const active = t < s.gcdUntil || Object.values(s.cooldowns).some((ready) => ready > t)
-      if (active) setNow(t)
+      if (active || wasActive.current) setNow(t)
+      wasActive.current = active
     }, 100)
     return () => clearInterval(id)
   }, [])

@@ -6,13 +6,16 @@ import { buildWeaponMesh } from '../engine/materials.js';
 import { CLASSES, SPELLS, xpToNext, spellsKnownAt, baseTalentState, TALENTS } from '../data/classes.js';
 import { ITEM_TEMPLATES } from '../data/items.js';
 
-const WALK_SPEED = 4.4;
+const BACKPEDAL_SPEED = 4.1;
 const RUN_SPEED = 6.2;
-const TURN_RATE = 12;
+const TURN_SPEED = 3.4; // rad/s — A/D character turning (classic WoW)
 const GCD = 1.5;
 const QUEUE_WINDOW = 400;   // press this close to the end of a lockout and it buffers
 const QUEUE_LIFETIME = 1000; // a buffered press goes stale after this
 const AIR_ACCEL = 15;        // partial air control: steer momentum, never redirect it outright
+const SWING_IMPACT = 350;    // ms into the swing animation where the weapon visually connects
+const RANGE_GRACE = 2;       // slack before an in-progress cast breaks on distance
+const LAND_SQUASH = 0.12;    // seconds of knee-bend after touching down
 
 export class Player {
   constructor(game, name, cls) {
@@ -41,6 +44,8 @@ export class Player {
     this.cooldowns = {}; // spellId -> readyAt
     this.attackTimer = 0;
     this.swingAnim = 0;
+    this._pendingSwing = null; // { target, at } — auto-attack damage lands on the impact frame
+    this._landSquash = 0;
     this.eating = false;
     this.drinking = false;
     this.stunUntil = 0;
@@ -49,6 +54,7 @@ export class Player {
     this.airVel = new THREE.Vector3(); // horizontal velocity carried through a jump
     this.moving = false;
     this.speed = 0;
+    this.turning = false;
 
     // Starter gear.
     const starterWeapon = { warrior: 'wornSword', mage: 'wornStaff', priest: 'wornMace' }[cls];
@@ -231,10 +237,23 @@ export class Player {
     this.resource = Math.min(this.maxResource, this.resource + Math.round(amount));
   }
 
+  // A cast that never finishes: drop it, hand the GCD back, and say why.
+  _interruptCast(reason) {
+    this.casting = null;
+    this.gcdUntil = Math.min(this.gcdUntil, performance.now());
+    this.game.audio.play('interrupt');
+    this.game.onCastInterrupted?.();
+    if (reason) this.game.toastOnce(reason, 'error');
+  }
+
   _die() {
     this.dead = true;
+    if (this.casting) this._interruptCast('');
     this.casting = null;
     this._queued = null;
+    this._pendingSwing = null;
+    this._landSquash = 0;
+    this.group.scale.y = 1;
     this.buffs = [];
     this.model.setDead(true);
     this.game.onPlayerDeath();
@@ -248,6 +267,8 @@ export class Player {
     this.velocityY = 0;
     this.grounded = true;
     this.airVel.set(0, 0, 0);
+    this._landSquash = 0;
+    this.group.scale.y = 1;
     this.model.setDead(false);
   }
 
@@ -502,7 +523,8 @@ export class Player {
       return;
     }
     if (spell.hot) {
-      this.addBuff({ id: 'renew', name: spell.name, icon: spell.icon, until: now + spell.hot.ticks * spell.hot.interval * 1000, hot: { total: this.spellHealAmount(spell), ticks: spell.hot.ticks, interval: spell.hot.interval, next: now + spell.hot.interval * 1000 } });
+      // perTick is baked at apply time so the ticks sum to exactly the stated total.
+      this.addBuff({ id: 'renew', name: spell.name, icon: spell.icon, until: now + spell.hot.ticks * spell.hot.interval * 1000, hot: { perTick: this.spellHealAmount(spell) / spell.hot.ticks, ticks: spell.hot.ticks, interval: spell.hot.interval, next: now + spell.hot.interval * 1000 } });
       g.audio.play('heal');
       return;
     }
@@ -532,7 +554,7 @@ export class Player {
         if (spell.id === 'heroicSlash') mult += this.ts.heroicSlashMult;
         const dmg = this.swingDamage() * mult * (isCrit ? 2 : 1);
         target.takeDamage(dmg, this, { isCrit, school });
-        g.audio.play(school === 'physical' ? 'hit' : 'swing');
+        g.audio.play(isCrit ? 'crit' : school === 'physical' ? 'hit' : 'swing');
         if (isCrit && this.ts.deepWounds) {
           target.dots.push({ dmg: Math.max(1, Math.round(dmg * 0.2 / 3)), ticks: 3, interval: 2, next: now + 2000, source: this, school: 'physical' });
         }
@@ -575,10 +597,10 @@ export class Player {
     // Buffs & HoTs.
     for (let i = this.buffs.length - 1; i >= 0; i--) {
       const b = this.buffs[i];
-      if (b.hot && now >= b.hot.next) {
+      if (b.hot && b.hot.ticks > 0 && now >= b.hot.next) {
         b.hot.next += b.hot.interval * 1000;
         b.hot.ticks--;
-        this.heal(b.hot.total / (b.hot.ticks + 1));
+        this.heal(b.hot.perTick);
       }
       if (now >= b.until || (b.absorb !== undefined && b.absorb <= 0)) this.buffs.splice(i, 1);
     }
@@ -595,6 +617,17 @@ export class Player {
     if (!this.inCombat) this.hp = Math.min(this.maxHp, this.hp + (1 + this.level * 0.4) * restedMult * dt);
     if (this.eating) this.hp = Math.min(this.maxHp, this.hp + this.maxHp * 0.08 * dt);
     if (this.drinking && this.classDef.resource === 'mana') this.resource = Math.min(this.maxResource, this.resource + this.maxResource * 0.08 * dt);
+
+    // A cast aimed at an enemy only stays valid while that enemy is alive and in range.
+    if (this.casting) {
+      const c = this.casting;
+      const s = c.spell;
+      const needsHostile = !s.selfTarget && !s.aoe && (s.damage || s.dot || s.charge || s.root);
+      if (needsHostile && c.target) {
+        if (c.target.dead) this._interruptCast('Target died');
+        else if (this.pos.distanceTo(c.target.pos) > s.range + RANGE_GRACE) this._interruptCast('Out of range');
+      }
+    }
 
     // Complete cast.
     if (this.casting) {
@@ -613,46 +646,56 @@ export class Player {
     if (this._queued && !this.casting && now >= this.gcdUntil) {
       const q = this._queued;
       this._queued = null;
-      if (now - q.at < QUEUE_LIFETIME) this.startCast(q.spellId);
+      if (now - q.at < QUEUE_LIFETIME) {
+        // startCast() is silent about success; a new cast bar or a fresh GCD means it took.
+        const wasCasting = this.casting, wasGcd = this.gcdUntil;
+        this.startCast(q.spellId);
+        if (this.casting !== wasCasting || this.gcdUntil !== wasGcd) g.onOffensiveCast?.(q.spellId);
+      }
     }
 
     // ---- movement ----
+    // Classic WoW scheme: A/D TURN the character (camera follows behind),
+    // Q/E strafe, W/S forward/backpedal. RMB held: camera-relative steer.
     const input = g.input;
     const stunned = now < this.stunUntil;
     let moveX = 0, moveZ = 0;
     if (!stunned) {
       if (input.down('KeyW')) moveZ += 1;
       if (input.down('KeyS')) moveZ -= 1;
-      if (input.down('KeyA')) moveX += 1;
-      if (input.down('KeyD')) moveX -= 1;
+      if (input.down('KeyQ')) moveX += 1;
+      if (input.down('KeyE')) moveX -= 1;
     }
+    const turn = (stunned || input.rmb) ? 0
+      : (input.down('KeyA') ? 1 : 0) - (input.down('KeyD') ? 1 : 0);
+    this.turning = turn !== 0;
+    if (this.turning) this.group.rotation.y += turn * TURN_SPEED * dt;
     const isMoving = (moveX !== 0 || moveZ !== 0);
+    const backpedal = moveZ < 0 && moveX === 0;
     let step = null;
+    let moveSpeed = 0; // the speed actually in use this frame — drives the walk cycle and the net
 
     if (isMoving) {
       this.eating = false;
       this.drinking = false;
-      // Camera-relative movement (camera forward = -(sin yaw, cos yaw)).
-      const yaw = g.cameraRig.yaw;
-      const sin = Math.sin(yaw), cos = Math.cos(yaw);
-      const wx = -moveZ * sin - moveX * cos;
-      const wz = -moveZ * cos + moveX * sin;
-      const wantYaw = Math.atan2(wx, wz);
-      // When RMB held, strafing keeps facing camera direction.
+      moveSpeed = backpedal ? BACKPEDAL_SPEED : RUN_SPEED;
+      let want;
       if (input.rmb) {
+        // Camera-relative steer: character faces the camera direction.
+        const yaw = g.cameraRig.yaw;
+        const sin = Math.sin(yaw), cos = Math.cos(yaw);
+        const wx = -moveZ * sin - moveX * cos;
+        const wz = -moveZ * cos + moveX * sin;
         this.group.rotation.y = yaw + Math.PI;
-        if (moveZ < 0) { /* backpedal slower */ }
+        want = new THREE.Vector3(wx, 0, wz).normalize().multiplyScalar(moveSpeed);
       } else {
-        let diff = wantYaw - this.group.rotation.y;
-        while (diff > Math.PI) diff -= Math.PI * 2;
-        while (diff < -Math.PI) diff += Math.PI * 2;
-        this.group.rotation.y += diff * Math.min(1, TURN_RATE * dt);
+        // Character-space movement: facing stays, W forward / S back / Q,E side.
+        const ry = this.group.rotation.y;
+        want = new THREE.Vector3(
+          Math.sin(ry) * moveZ + Math.cos(ry) * moveX, 0,
+          Math.cos(ry) * moveZ - Math.sin(ry) * moveX,
+        ).normalize().multiplyScalar(moveSpeed);
       }
-      const spd = input.rmb && moveZ < 0 ? WALK_SPEED * 0.6 : RUN_SPEED;
-      const fwd = new THREE.Vector3(Math.sin(this.group.rotation.y), 0, Math.cos(this.group.rotation.y));
-      const want = input.rmb
-        ? new THREE.Vector3(wx, 0, wz).normalize().multiplyScalar(spd)
-        : fwd.multiplyScalar(spd);
       if (this.grounded) {
         // Ground movement is instant, and its velocity is what carries into a jump.
         this.airVel.copy(want);
@@ -663,18 +706,15 @@ export class Player {
         this.airVel.x += THREE.MathUtils.clamp(want.x - this.airVel.x, -rate, rate);
         this.airVel.z += THREE.MathUtils.clamp(want.z - this.airVel.z, -rate, rate);
       }
-      // Cancel cast on move (classic) — an unfinished cast refunds its GCD.
-      if (this.casting && !this.casting.spell.channel) {
-        this.casting = null;
-        this.gcdUntil = Math.min(this.gcdUntil, now);
-      }
+      // Cancel cast on move (classic) — an unfinished cast refunds its GCD. Self-inflicted, so no toast.
+      if (this.casting && !this.casting.spell.channel) this._interruptCast('');
     } else if (this.grounded) {
       this.airVel.set(0, 0, 0); // standing still means a standing jump (no air friction in flight)
     }
     if (!this.grounded) step = this.airVel.clone().multiplyScalar(dt);
 
     this.moving = this.grounded ? isMoving : this.airVel.length() > 0.5;
-    this.speed = this.moving ? RUN_SPEED : 0;
+    this.speed = this.moving ? (this.grounded ? moveSpeed : this.airVel.length()) : 0;
 
     if (step) {
       const nx = this.pos.x + step.x;
@@ -697,15 +737,39 @@ export class Player {
     // Jump / gravity.
     const groundY = g.world.groundHeight(this.pos.x, this.pos.z);
     if (input.down('Space') && this.grounded && !stunned) {
-      this.velocityY = 5.2;
+      this.velocityY = 6.55;
       this.grounded = false;
     }
     if (!this.grounded) {
-      this.velocityY -= 14 * dt;
+      this.velocityY -= 22 * dt;
       this.pos.y += this.velocityY * dt;
-      if (this.pos.y <= groundY) { this.pos.y = groundY; this.grounded = true; this.velocityY = 0; }
+      if (this.pos.y <= groundY) {
+        this.pos.y = groundY;
+        this.grounded = true;
+        this.velocityY = 0;
+        this._landSquash = LAND_SQUASH;
+        g.audio.play('land');
+      }
     } else {
       this.pos.y = THREE.MathUtils.lerp(this.pos.y, groundY, Math.min(1, 20 * dt));
+    }
+    // Landing squash: drop to 0.9 on impact, spring back to exactly 1.
+    if (this._landSquash > 0) {
+      this._landSquash = Math.max(0, this._landSquash - dt);
+      this.group.scale.y = this._landSquash > 0 ? 1 - 0.1 * (this._landSquash / LAND_SQUASH) : 1;
+    }
+
+    // A swing that started ~350ms ago has just connected: that is when the blow lands.
+    if (this._pendingSwing && now >= this._pendingSwing.at) {
+      const ps = this._pendingSwing;
+      this._pendingSwing = null;
+      if (ps.target && !ps.target.dead && !this.dead) {
+        const isCrit = Math.random() < this.crit;
+        const dmg = this.swingDamage() * (isCrit ? 2 : 1);
+        ps.target.takeDamage(dmg, this, { isCrit });
+        this.gainRage(6);
+        g.audio.play(isCrit ? 'crit' : 'hit');
+      }
     }
 
     // Auto-attack.
@@ -724,10 +788,8 @@ export class Player {
         this.attackTimer = this.weapon.stats.speed || 2.0;
         this.swingAnim = 0.4;
         attacking = true;
-        const isCrit = Math.random() < this.crit;
-        const dmg = this.swingDamage() * (isCrit ? 2 : 1);
-        target.takeDamage(dmg, this, { isCrit });
-        this.gainRage(6);
+        // Whoosh now, damage when the weapon actually arrives.
+        this._pendingSwing = { target, at: now + SWING_IMPACT };
         g.audio.play('swing');
         this._enterCombat();
         if (g.net?.connected) g.net.sendSwing();
@@ -737,7 +799,7 @@ export class Player {
     this.model.animate({
       moving: this.moving, speed: this.speed,
       attacking, casting: !!this.casting,
-      dead: false, stunned,
+      dead: false, stunned, airborne: !this.grounded,
     }, dt, t);
   }
 }

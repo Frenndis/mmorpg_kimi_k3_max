@@ -239,6 +239,24 @@ class AudioEngine {
     this._env(this._osc('sawtooth', 900, 200, 0.1), 0.15, 0.005, 0.12);
   }
 
+  sfx_land() {
+    // Boots on dirt: a quiet low thump, no ring.
+    const n = this._noise(0.08);
+    const f = this.ctx.createBiquadFilter();
+    f.type = 'lowpass';
+    f.frequency.value = 240;
+    n.disconnect?.();
+    n.connect(f);
+    this._env(f, 0.12, 0.004, 0.08);
+    this._env(this._osc('sine', 120, 55, 0.07), 0.09, 0.004, 0.08);
+  }
+
+  sfx_interrupt() {
+    // Spell fizzles out: a fast downward slide with a dusting of noise.
+    this._env(this._osc('sawtooth', 720, 150, 0.15), 0.12, 0.005, 0.16);
+    this._env(this._noise(0.12), 0.06, 0.005, 0.12);
+  }
+
   sfx_fire() {
     this._env(this._noise(0.4), 0.15, 0.02, 0.4);
     this._env(this._osc('sawtooth', 200, 900, 0.3), 0.1, 0.02, 0.35);

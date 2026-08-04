@@ -20,6 +20,7 @@ export const useStore = create((set, get) => ({
   casting: null, // { spellId, name, icon, start, duration }
   cooldowns: {}, // spellId -> readyAt (ms timestamp)
   gcdUntil: 0,
+  castInterruptedAt: 0, // performance.now() timestamp of the last interrupted cast; CastBar flashes red briefly after this
 
   // ---- mobs (UI-visible subset; positions live in the sim) ----
   mobBars: {}, // mobId -> { hp, maxHp } updated sparsely for nameplates/target

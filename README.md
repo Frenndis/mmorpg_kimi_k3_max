@@ -37,15 +37,20 @@ node scripts/multiplayer.mjs   # 9 assertions: two clients, move relay, chat ded
 
 | Key | Action |
 |---|---|
-| WASD | Move |
+| W / S | Move forward / backpedal |
+| A / D | Turn left / right (camera follows behind) |
+| Q / E | Strafe |
+| Hold LMB | Look around (character stays put) |
 | Hold RMB | Steer camera / character |
+| RMB click enemy | Target + auto-attack |
+| RMB click NPC | Talk |
 | Wheel | Zoom |
 | Space | Jump |
 | LMB / Tab | Target (Tab also starts auto-attack) |
 | F | Toggle auto-attack |
 | 1–0 | Cast action bar spells |
-| E | Interact / loot |
-| B C L N H | Bags / Character / Quests / Talents / Help |
+| G | Interact / loot |
+| B C L N M H | Bags / Character / Quests / Talents / Map / Help |
 | Enter | Chat (`/who`, `/help`) |
 
 ## Multiplayer model

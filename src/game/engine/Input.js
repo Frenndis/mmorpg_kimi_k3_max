@@ -24,10 +24,17 @@ export class Input {
     this.onKey = null;      // (code) => {} for UI toggles
 
     window.addEventListener('keydown', (e) => {
+      // Auto-repeat only ever re-adds to `keys` (a no-op on an already-held
+      // key — movement reads the Set, not repeat events) and would otherwise
+      // spam onTab/onAction/onKey (rapid target-cycling, window toggling)
+      // while a key is held. Safe to ignore for the whole handler.
+      if (e.repeat) return;
       if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) return;
       this.keys.add(e.code);
       if (e.code === 'Tab') { e.preventDefault(); this.onTab?.(); }
-      if (/^Digit[0-9]$/.test(e.code)) {
+      // Cmd/Ctrl/Alt+digit are OS/browser shortcuts (e.g. Cmd+1 switches tabs)
+      // — don't hijack them into casting.
+      if (/^Digit[0-9]$/.test(e.code) && !e.ctrlKey && !e.metaKey && !e.altKey) {
         const d = parseInt(e.code.slice(5), 10);
         this.onAction?.(d === 0 ? 9 : d - 1); // keys 1-9,0 → slots 0-9
       }
@@ -67,7 +74,8 @@ export class Input {
     });
     window.addEventListener('mousemove', (e) => {
       if (this.rmb) this.rmbDrag += Math.abs(e.movementX) + Math.abs(e.movementY);
-      if (this.rmb || document.pointerLockElement === this.dom) {
+      // LMB drag = WoW look-around (character stays put); RMB drag = steer.
+      if (this.rmb || this.lmb || document.pointerLockElement === this.dom) {
         this.mouseDX += e.movementX;
         this.mouseDY += e.movementY;
       }

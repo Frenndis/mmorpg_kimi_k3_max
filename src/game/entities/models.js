@@ -158,9 +158,18 @@ function disposeGroup(group) {
 // ---------- shared animation shell ----------
 // poseFn(refs, ctx) does the model-specific work. ctx fields:
 //   walk (0..1 blend), phase (walk cycle), swing = sin(phase), speed,
-//   atk (-1 idle, else 0..1 over ~0.35s), casting, stunned, deadK (0..1 fall), t, dt
+//   atk (-1 idle, else 0..1 over ~0.35s), casting, stunned, airborne,
+//   deadK (0..1 fall), t, dt
+// Optional animate() state flags (absent = no-op):
+//   airborne  boolean — feet off the ground: humanoids swap the walk cycle for an air pose
+//   flinch    number  — seconds of hit recoil left; drives an additive backward lean
+
+// Hit recoil: full lean at FLINCH_REF seconds left, scaling down as flinch decays.
+const FLINCH_LEAN = 0.12;
+const FLINCH_REF = 0.25;
+
 function createInstance(group, height, socket, refs, poseFn) {
-  const S = { phase: 0, walk: 0, attackT: -1, deadT: 0, prevAttacking: false };
+  const S = { phase: 0, walk: 0, attackT: -1, deadT: 0, prevAttacking: false, flinchLean: 0 };
   const ctx = {};
 
   function animate(state, dt, t) {
@@ -200,16 +209,37 @@ function createInstance(group, height, socket, refs, poseFn) {
     ctx.speed = spd;
     ctx.casting = !!state.casting && !state.dead;
     ctx.stunned = !!state.stunned && !state.dead;
+    ctx.airborne = !!state.airborne && !state.dead;
     ctx.t = t;
     ctx.dt = dt;
 
+    // Flinch recoil is an additive offset on the shared fall pivot, so it composes
+    // with whatever the walk/attack cycle poses. Undo the previous frame's offset
+    // BEFORE posing: models that write fall.rotation.x absolutely overwrite it
+    // anyway, and models that leave it alone get their base value back — so the
+    // lean never accumulates and never outlives the flinch.
+    if (refs.fall && S.flinchLean !== 0) {
+      refs.fall.rotation.x -= S.flinchLean;
+      S.flinchLean = 0;
+    }
+
     poseFn(refs, ctx);
+
+    const flinch = state.dead ? 0 : Math.min(Math.max(state.flinch || 0, 0), FLINCH_REF);
+    if (flinch > 0 && refs.fall) {
+      S.flinchLean = -FLINCH_LEAN * (flinch / FLINCH_REF); // negative = lean back
+      refs.fall.rotation.x += S.flinchLean;
+    }
   }
 
   function setDead(dead) {
     S.deadT = 0;
     S.attackT = -1;
     S.prevAttacking = false;
+    if (refs.fall && S.flinchLean !== 0) { // drop any live recoil: the death pose wins
+      refs.fall.rotation.x -= S.flinchLean;
+      S.flinchLean = 0;
+    }
     if (!dead && refs.fall) {
       refs.fall.rotation.set(0, 0, 0);
       refs.fall.position.set(0, 0, 0);
@@ -466,6 +496,19 @@ function poseHumanoid(R, c) {
   let twist = s * 0.07 * w;
   let lean = 0.12 * w;
   let bob = Math.abs(Math.sin(c.phase)) * 0.05 * w;
+
+  if (c.airborne) { // in the air: no walk cycle — legs tuck/trail, arms out to balance
+    R.legL.hip.rotation.x = -0.4;
+    R.legR.hip.rotation.x = 0.18;
+    R.legL.knee.rotation.x = 0.75;
+    R.legR.knee.rotation.x = 0.3;
+    aLx = -0.3; aRx = -0.3;
+    aLz = 0.5; aRz = -0.5;
+    eL = eR = -0.2;
+    twist = 0;
+    lean = 0.05;
+    bob = 0;
+  }
 
   if (c.atk >= 0) { // right-arm weapon swing
     aRx = swingCurve(c.atk);

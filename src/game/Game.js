@@ -42,6 +42,7 @@ export class Game {
     this._zone = null;
     this._raycaster = new THREE.Raycaster();
     this._started = false;
+    this._toastLog = new Map(); // text -> last-shown performance.now(), for toastOnce dedupe
   }
 
   get player() { return this._player; }
@@ -237,7 +238,7 @@ export class Game {
     const s = useStore.getState();
     const map = { KeyB: 'bags', KeyC: 'character', KeyL: 'quests', KeyN: 'talents', KeyH: 'help', KeyM: 'map' };
     if (map[code]) s.toggleWindow(map[code]);
-    if (code === 'KeyE') this.interactNearest();
+    if (code === 'KeyG') this.interactNearest();
     if (code === 'KeyF') this.autoAttack = !this.autoAttack;
     if (code === 'Escape') {
       if (s.loot) useStore.setState({ loot: null });
@@ -634,10 +635,24 @@ export class Game {
     const wasCasting = p.casting, wasGcd = p.gcdUntil;
     p.startCast(spellId);
     if (p.casting === wasCasting && p.gcdUntil === wasGcd) return;
-    // Classic: using an offensive ability turns your auto-attack on.
+    this.onOffensiveCast(spellId);
+  }
+
+  // Classic: using an offensive ability turns your auto-attack on, as long
+  // as you have a live hostile target. Called after castSlot's own queued
+  // cast fires, and also by the sim when a QUEUED spell (cast while already
+  // casting/swinging) fires later on its own.
+  onOffensiveCast(spellId) {
     const spell = SPELLS[spellId];
     const t = this.target;
     if ((spell?.damage || spell?.dot) && t?.hostile && !t.dead) this.autoAttack = true;
+  }
+
+  // Sim calls this the moment an in-progress cast is interrupted (movement,
+  // target died, out of range). Stamps the store so CastBar can flash red
+  // briefly instead of just vanishing when `casting` clears.
+  onCastInterrupted() {
+    useStore.setState({ castInterruptedAt: performance.now() });
   }
 
   // ---------- death ----------
@@ -690,7 +705,7 @@ export class Game {
   sendChat(text) {
     if (!text.trim()) return;
     if (text === '/help') {
-      this.addChat({ from: null, text: 'WASD move | RMB steer | LMB target | Tab target+attack | 1-0 spells | E interact | B bags | C character | L quests | N talents | /who', channel: 'sys' });
+      this.addChat({ from: null, text: 'WS move | AD turn | QE strafe | LMB look | RMB steer | LMB/Tab target | RMB attack/talk | 1-0 spells | G interact | B bags | C character | L quests | N talents | M map | /who', channel: 'sys' });
       return;
     }
     if (text === '/who') {
@@ -706,7 +721,13 @@ export class Game {
     }
   }
 
+  // Dedupes identical toasts fired in a burst (e.g. a repeatedly-interrupted
+  // cast spamming "Out of range") — same text within ~1.5s is suppressed.
   toastOnce(text, kind) {
+    const now = performance.now();
+    const last = this._toastLog.get(text);
+    if (last !== undefined && now - last < 1500) return;
+    this._toastLog.set(text, now);
     useStore.getState().toast(text, kind);
   }
 
@@ -829,10 +850,23 @@ export class Game {
     if (!this._started) return;
     const p = this.player;
 
-    // Camera look.
+    // Camera look: LMB drag = WoW look-around (character stays put),
+    // RMB drag = steer. Wheel zoom always.
     const look = this.input.consumeLook();
-    if (this.input.rmb || this.input.pointerLocked) this.cameraRig.applyLook(look.dx, look.dy, 0);
+    if (this.input.rmb || this.input.lmb || this.input.pointerLocked) {
+      this.cameraRig.applyLook(look.dx, look.dy, 0);
+    }
     if (look.wheel) this.cameraRig.applyLook(0, 0, look.wheel);
+
+    // WoW camera follow: while moving or turning (and not dragging the
+    // camera with either button), swing the camera back behind the character.
+    if ((p.moving || p.turning) && !this.input.rmb && !this.input.lmb) {
+      const wantYaw = p.group.rotation.y + Math.PI;
+      let d = wantYaw - this.cameraRig.yaw;
+      while (d > Math.PI) d -= Math.PI * 2;
+      while (d < -Math.PI) d += Math.PI * 2;
+      this.cameraRig.yaw += d * Math.min(1, 4.5 * dt);
+    }
 
     p.update(dt, t);
     for (const mob of this.mobs.values()) mob.update(dt, t);

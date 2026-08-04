@@ -18,6 +18,17 @@ export function proxyMaterial() {
 
 const ATTACK_RANGE = 2.2;
 const LEASH_RANGE = 45;
+// A melee swing lands at the impact frame of the animation, not on the frame the
+// swing starts — models.js chops down at ~0.35s into the 0.45s swing.
+const SWING_IMPACT = 0.35;
+// Hit reaction: emissive white flash + recoil lean (see models.js state.flinch).
+const HIT_FLASH_TIME = 0.12;
+const HIT_FLASH_INTENSITY = 0.7;
+const FLINCH_TIME = 0.15;
+const FLINCH_TIME_CRIT = 0.25;
+
+// Scratch vector for impact positions (SpellFX.impact copies, never retains).
+const _hitPos = new THREE.Vector3();
 
 export class Mob {
   constructor(game, area, areaIndex, index, spawnPos) {
@@ -40,6 +51,10 @@ export class Mob {
     this.dots = []; // { dmg, ticks, interval, next, source, school }
     this.aggroed = false;
     this.lootItems = null;
+    this.flinch = 0;          // seconds of hit recoil left (fed to model.animate)
+    this._hitFlash = 0;       // seconds of emissive flash left
+    this._flashMats = null;   // lazily built per-instance emissive materials
+    this._pendingHit = null;  // { at, dmg } — swing damage waiting for its impact frame
 
     this.model = buildMob(this.tpl.model, this.tpl.tint, this.tpl.scale);
     this.group = this.model.group;
@@ -92,6 +107,7 @@ export class Mob {
         isCrit ? 'crit' : 'damage',
       );
     }
+    this._hitReact(isCrit, school);
     if (source === this.game.player && !this.aggroed && !this.dead) this._aggro();
     this.game.audio.combatPulse();
     if (this.hp <= 0) {
@@ -100,6 +116,62 @@ export class Mob {
     }
     this.game.onMobHp(this);
     return dealt;
+  }
+
+  // Hit juice: white emissive flash, school-coloured impact burst, recoil flinch.
+  _hitReact(isCrit, school) {
+    this._ensureFlashMats();
+    this._hitFlash = HIT_FLASH_TIME;
+    for (const f of this._flashMats) {
+      f.mat.emissive.setHex(0xffffff);
+      f.mat.emissiveIntensity = HIT_FLASH_INTENSITY;
+    }
+    _hitPos.set(this.pos.x, this.pos.y + this.height * 0.6, this.pos.z);
+    this.game.spellFX.impact(_hitPos, school, isCrit ? 1.4 : 0.8);
+    this.flinch = isCrit ? FLINCH_TIME_CRIT : FLINCH_TIME;
+  }
+
+  // The flash mutates emissive, but toon()/flatShared() materials are cache-shared
+  // between every mob of the same type — clone this mob's own copies the first time
+  // it is hit (materials models.js already marked owned are per-instance, and its
+  // pose functions animate them, so those are flashed in place). Originals are
+  // cached before the first mutation so repeated hits restore exactly.
+  _ensureFlashMats() {
+    if (this._flashMats) return;
+    const flash = [];
+    const mats = [];
+    const swapped = new Map();
+    this.group.traverse((o) => {
+      if (!o.isMesh || !o.material || Array.isArray(o.material)) return;
+      const src = o.material;
+      if (!src.emissive) { mats.push(src); return; } // click proxy / basic materials
+      let inst = swapped.get(src);
+      if (!inst) {
+        inst = src.userData.owned ? src : src.clone();
+        inst.userData.owned = true; // per-instance now: dispose() may free it
+        swapped.set(src, inst);
+        flash.push({ mat: inst, hex: inst.emissive.getHex(), intensity: inst.emissiveIntensity });
+        mats.push(inst);
+      }
+      o.material = inst;
+    });
+    this._mats = mats;
+    this._flashMats = flash;
+  }
+
+  _updateHitFlash(dt) {
+    this._hitFlash -= dt;
+    if (this._hitFlash > 0) {
+      const k = this._hitFlash / HIT_FLASH_TIME;
+      for (const f of this._flashMats) f.mat.emissiveIntensity = HIT_FLASH_INTENSITY * k;
+      return;
+    }
+    this._hitFlash = 0;
+    // Absolute restore (not a decrement) so rapid re-hits never drift the values.
+    for (const f of this._flashMats) {
+      f.mat.emissive.setHex(f.hex);
+      f.mat.emissiveIntensity = f.intensity;
+    }
   }
 
   heal(amount) {
@@ -117,6 +189,7 @@ export class Mob {
   _die(grantRewards, killer) {
     this.dead = true;
     this.state = 'dead';
+    this._pendingHit = null; // a swing interrupted by death never lands
     this.model.setDead(true);
     this.game.audio.play('death');
     if (grantRewards && killer === this.game.player) {
@@ -149,6 +222,8 @@ export class Mob {
     this.state = 'idle';
     this.aggroed = false;
     this.lootItems = null;
+    this.flinch = 0;
+    this._pendingHit = null;
     if (this._sparkle) this._sparkle.visible = false;
     this.dots = [];
     this.group.position.copy(this.spawnPos);
@@ -162,6 +237,11 @@ export class Mob {
     const g = this.game;
     const now = performance.now();
 
+    // Hit reactions decay even while dead, so a killing blow never freezes the
+    // flash on (and the recoil lean is released before the death pose settles).
+    if (this._hitFlash > 0) this._updateHitFlash(dt);
+    if (this.flinch > 0) this.flinch = Math.max(0, this.flinch - dt);
+
     if (this.dead) {
       if (!g.net?.connected && this.respawnAt && now >= this.respawnAt) this._respawn();
       if (this._sparkle) {
@@ -171,8 +251,19 @@ export class Mob {
           this._sparkle.material.rotation = t * 1.5;
         }
       }
-      this.model.animate({ moving: false, speed: 0, attacking: false, casting: false, dead: true, stunned: false }, dt, t);
+      this.model.animate({ moving: false, speed: 0, attacking: false, casting: false, dead: true, stunned: false, flinch: this.flinch }, dt, t);
       return;
+    }
+
+    // A swing that already started lands at its impact frame even if the player
+    // walks out of range; _die() drops it if the mob is killed mid-swing.
+    if (this._pendingHit) {
+      this._pendingHit.at -= dt;
+      if (this._pendingHit.at <= 0) {
+        const dmg = this._pendingHit.dmg;
+        this._pendingHit = null;
+        if (g.player && !g.player.dead) g.player.takeDamage(dmg, this);
+      }
     }
 
     // DoTs
@@ -214,7 +305,7 @@ export class Mob {
           moving = this._moveToward(this.wanderTarget, 1.2, dt, true);
           if (!moving) { this.wanderTarget = null; this.wanderPause = 2 + Math.random() * 5; }
         }
-        this.model.animate({ moving, speed: 1.2, attacking: false, casting: false, dead: false, stunned }, dt, t);
+        this.model.animate({ moving, speed: 1.2, attacking: false, casting: false, dead: false, stunned, flinch: this.flinch }, dt, t);
         return;
       }
       case 'chase': {
@@ -229,7 +320,7 @@ export class Mob {
         }
         if (!stunned && !rooted) this._moveToward(player.pos, 4.2, dt, false);
         this._faceToward(player.pos, dt, 8);
-        this.model.animate({ moving: !stunned && !rooted, speed: 4.2, attacking: false, casting: false, dead: false, stunned }, dt, t);
+        this.model.animate({ moving: !stunned && !rooted, speed: 4.2, attacking: false, casting: false, dead: false, stunned, flinch: this.flinch }, dt, t);
         return;
       }
       case 'attack': {
@@ -243,9 +334,9 @@ export class Mob {
           attacking = true;
           const [lo, hi] = this.tpl.dmg;
           const dmg = lo + Math.random() * (hi - lo);
-          player.takeDamage(dmg, this);
+          this._pendingHit = { at: SWING_IMPACT, dmg };
         }
-        this.model.animate({ moving: false, speed: 0, attacking, casting: false, dead: false, stunned }, dt, t);
+        this.model.animate({ moving: false, speed: 0, attacking, casting: false, dead: false, stunned, flinch: this.flinch }, dt, t);
         return;
       }
       case 'return': {
@@ -255,11 +346,11 @@ export class Mob {
           this.hp = this.maxHp; // classic leash heal
           g.onMobHp(this);
         }
-        this.model.animate({ moving: !arrived, speed: 4.5, attacking: false, casting: false, dead: false, stunned: false }, dt, t);
+        this.model.animate({ moving: !arrived, speed: 4.5, attacking: false, casting: false, dead: false, stunned: false, flinch: this.flinch }, dt, t);
         return;
       }
     }
-    this.model.animate({ moving: false, speed: 0, attacking: false, casting: false, dead: false, stunned }, dt, t);
+    this.model.animate({ moving: false, speed: 0, attacking: false, casting: false, dead: false, stunned, flinch: this.flinch }, dt, t);
   }
 
   _moveToward(target, speed, dt, relaxed) {

@@ -57,8 +57,8 @@ console.log('store state:', JSON.stringify(state));
 console.log('== walking north to the wolves ==');
 const posBefore = await page.evaluate(() => window.__game?.player.pos.toArray().map((n) => +n.toFixed(1)));
 await page.mouse.click(720, 400); // focus canvas (clears any modal click)
-// Camera yaw starts at PI, so 's' walks north (-z) toward the wolf packs.
-await page.keyboard.down('s');
+// The character spawns facing north (-z): 'w' walks forward, toward the vale.
+await page.keyboard.down('w');
 await page.waitForTimeout(13000);
 await page.keyboard.up('s');
 const posAfter = await page.evaluate(() => window.__game?.player.pos.toArray().map((n) => +n.toFixed(1)));
@@ -100,7 +100,7 @@ const killed = await page.evaluate(() => {
 });
 console.log('corpse found:', killed);
 await page.waitForTimeout(300);
-await page.keyboard.press('e');
+await page.keyboard.press('g');
 await page.waitForTimeout(700);
 const loot = await page.evaluate(() => window.__store?.getState()?.loot);
 console.log('loot window:', JSON.stringify(loot));
@@ -119,7 +119,7 @@ await page.evaluate(() => {
   g.player.pos.set(4, g.world.groundHeight(4, 5), 5); // next to Marshal Dain (4,0,8)
 });
 await page.waitForTimeout(300);
-await page.keyboard.press('e');
+await page.keyboard.press('g');
 await page.waitForTimeout(800);
 const dlg = await page.evaluate(() => window.__store?.getState()?.dialog);
 console.log('dialog:', JSON.stringify(dlg));

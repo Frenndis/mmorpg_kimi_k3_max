@@ -2,8 +2,11 @@ import { useStore } from '../state/store.js'
 import { Panel } from './primitives.jsx'
 
 const CONTROLS = [
-  ['WASD', 'Move'],
-  ['Right mouse (hold)', 'Steer / look'],
+  ['W / S', 'Move forward / backpedal'],
+  ['A / D', 'Turn left / right'],
+  ['Q / E', 'Strafe left / right'],
+  ['Left mouse (hold)', 'Look around (character stays put)'],
+  ['Right mouse (hold)', 'Steer camera + character'],
   ['Right mouse (click enemy)', 'Target + auto-attack'],
   ['Right mouse (click NPC)', 'Talk'],
   ['Mouse wheel', 'Zoom camera'],
@@ -11,7 +14,7 @@ const CONTROLS = [
   ['Left mouse / Tab', 'Target enemy'],
   ['F', 'Toggle auto-attack'],
   ['1 – 0', 'Cast action bar spells'],
-  ['E', 'Interact / loot'],
+  ['G', 'Interact / loot'],
   ['B', 'Toggle bags'],
   ['C', 'Toggle character panel'],
   ['L', 'Toggle quest log'],
