@@ -114,9 +114,14 @@ export default function Minimap() {
         ctx.fillText(m.turnIn ? '?' : String(m.n), mx, my + 0.5)
       }
 
-      // Player arrow (center). Map is north-up: rotate by PI - ry.
+      // Player arrow at its TRUE position: near the world edges the terrain
+      // source rect is clamped, so the player is not at the view center
+      // (previously the arrow always drew centered, misplacing it in the
+      // courtyard at the south end of the world).
+      const arrowX = (pTx - sx) * scale
+      const arrowY = (pTy - sy) * scale
       ctx.save()
-      ctx.translate(C, C)
+      ctx.translate(arrowX, arrowY)
       ctx.rotate(Math.PI - p.group.rotation.y)
       ctx.fillStyle = '#ffffff'
       ctx.strokeStyle = '#000'
