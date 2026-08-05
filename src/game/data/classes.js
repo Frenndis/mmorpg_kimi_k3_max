@@ -57,8 +57,8 @@ export const SPELLS = {
   rend: {
     id: 'rend', name: 'Rend', class: 'warrior', level: 6, icon: '🩸',
     type: 'dot', cost: 20, cooldown: 0, range: 3,
-    desc: 'Wounds the target, bleeding for weapon damage over 9s.',
-    dot: { mult: 0.35, ticks: 3, interval: 3 },
+    desc: 'Wounds the target, bleeding for 100% weapon damage over 9s.',
+    dot: { mult: 1.0, ticks: 3, interval: 3 },
   },
   shieldWall: {
     id: 'shieldWall', name: 'Shield Wall', class: 'warrior', level: 8, icon: '🛡️',

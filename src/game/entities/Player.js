@@ -148,6 +148,14 @@ export class Player {
     return dmg;
   }
 
+  // Deterministic [lo, hi] damage range from current stats — tooltip display.
+  // MMO convention (WoW/SWTOR): the tooltip shows the computed hit range;
+  // the random ±10% roll only happens in combat.
+  spellDamageRange(spell) {
+    const mean = this.spellDamageMean(spell);
+    return [Math.max(1, Math.round(mean * 0.9)), Math.max(1, Math.round(mean * 1.1))];
+  }
+
   swingDamage() {
     const w = this.weapon;
     const base = w.stats.dmg * (1 + this.stats.str * 0.04);

@@ -18,19 +18,20 @@ function SpellTooltip({ spell, player, game }) {
 
   const lines = []
   if (spell.damage) {
-    // Deterministic mean from CURRENT stats — never re-rolls per render.
-    const dmg = p ? Math.round(p.spellDamageMean(spell)) : null
+    // MMO-style (WoW/SWTOR): the computed hit range from CURRENT stats is
+    // the primary line; weapon-% stays as flavor in the description below.
+    const [lo, hi] = p ? p.spellDamageRange(spell) : [0, 0]
     const school = spell.damage.school
-    lines.push(spell.damage.mult
-      ? `${Math.round((spell.damage.mult + (spell.id === 'heroicSlash' ? p?.ts.heroicSlashMult || 0 : 0)) * 100)}% weapon damage${dmg ? ` (~${dmg})` : ''}`
-      : `~${dmg} ${school} damage`)
+    const schoolName = school === 'physical' ? 'Physical' : school[0].toUpperCase() + school.slice(1)
+    lines.push(`${lo}–${hi} ${schoolName} damage`)
   }
   if (spell.dot) {
     const ticks = spell.dot.ticks
     const dotTotal = spell.dot.mult
       ? Math.round((p?.swingDamageMean() || 0) * spell.dot.mult)
       : Math.round(spell.dot.base + (spell.dot.intScale || 0) * (p?.stats.int || 0))
-    lines.push(`~${dotTotal} damage over ${ticks * spell.dot.interval}s`)
+    const perTick = Math.max(1, Math.round(dotTotal / ticks))
+    lines.push(`${perTick} damage every ${spell.dot.interval} sec for ${ticks * spell.dot.interval} sec (~${dotTotal} total)`)
   }
   if (spell.heal && p) lines.push(`Heals ~${Math.round(p.spellHealAmount(spell))}`)
   if (spell.hot && p) lines.push(`Heals ~${Math.round(p.spellHealAmount(spell))} over ${spell.hot.ticks * spell.hot.interval}s`)
