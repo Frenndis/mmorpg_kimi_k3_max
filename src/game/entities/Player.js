@@ -130,6 +130,24 @@ export class Player {
 
   get weapon() { return this.equipment.weapon || { stats: { dmg: 2, speed: 2.0 }, name: 'Fists' }; }
 
+  // Deterministic mean damage — used by tooltips so the number is stable.
+  swingDamageMean() {
+    const w = this.weapon;
+    return w.stats.dmg * (1 + this.stats.str * 0.04);
+  }
+
+  spellDamageMean(spell) {
+    if (!spell.damage) return 0;
+    if (spell.damage.mult) {
+      let mult = spell.damage.mult;
+      if (spell.id === 'heroicSlash') mult += this.ts.heroicSlashMult;
+      return this.swingDamageMean() * mult;
+    }
+    let dmg = spell.damage.base + (spell.damage.intScale || 0) * this.stats.int;
+    if (spell.damage.school === 'fire') dmg *= 1 + this.ts.fireMult;
+    return dmg;
+  }
+
   swingDamage() {
     const w = this.weapon;
     const base = w.stats.dmg * (1 + this.stats.str * 0.04);

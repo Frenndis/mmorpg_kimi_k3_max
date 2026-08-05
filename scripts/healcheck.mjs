@@ -69,10 +69,14 @@ check('HP increased after heal', after.hp > 30, `hp: 30 -> ${after.hp}`);
 check('heal number spawned (floating text active)', after.healTexts > 0, `active texts: ${after.healTexts}`);
 await page.screenshot({ path: 'shots/13-heal.png' });
 
-// GCD sweep visible in DOM right after the cast completes.
+// GCD sweep visible in DOM right after the cast completes (poll: headless
+// frame rates vary wildly, so the cast+GCD window shifts run to run).
 await page.keyboard.press('2');
-await page.waitForTimeout(2600); // cast completes -> GCD starts (1.5s)
-const gcdOverlay = await page.locator('.gcd-overlay').count();
+let gcdOverlay = 0;
+for (let i = 0; i < 20 && gcdOverlay === 0; i++) {
+  await page.waitForTimeout(400);
+  gcdOverlay = await page.locator('.gcd-overlay').count();
+}
 check('GCD sweep visible on action slots', gcdOverlay > 0, `overlays: ${gcdOverlay}`);
 await page.screenshot({ path: 'shots/15-gcd.png' });
 
@@ -84,6 +88,12 @@ check('spell tooltip appears on hover', tt === 1);
 const ttText = tt ? await page.locator('.spell-tooltip').innerText() : '';
 check('tooltip has cost + cast time + effect', /Mana/.test(ttText) && /sec cast|Instant/.test(ttText) && /damage|Heals/.test(ttText), ttText.split('\n').slice(0, 4).join(' | '));
 await page.screenshot({ path: 'shots/14-spell-tooltip.png' });
+
+// Determinism: the damage number must NOT change between re-renders.
+const tt1 = await page.locator('.spell-tooltip').innerText();
+await page.waitForTimeout(500); // action bar ticks at 10Hz while GCD/cds run
+const tt2 = await page.locator('.spell-tooltip').innerText();
+check('tooltip damage is stable across renders', tt1 === tt2, `"${tt1.split('\n')[3]}" vs "${tt2.split('\n')[3]}"`);
 
 console.log('\nconsole errors:', errors.length ? errors.join(' | ') : 'NONE');
 const failed = results.filter((r) => !r.ok);
