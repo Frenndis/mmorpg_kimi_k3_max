@@ -633,6 +633,14 @@ export class Game {
   }
 
   // ---------- vendor ----------
+  // ---- pet commands (UI intents from the pet frame) ----
+  petAttack() {
+    const t = this.targetEntity;
+    if (this.pet && !this.pet.dead && t?.hostile && !t.dead) this.pet.commandAttack(t);
+  }
+
+  petFollow() { this.pet?.commandFollow(); }
+
   vendorStock() {
     return ['breadLoaf', 'springWater', 'healthPotion', 'manaPotion', 'footmanSword', 'acolyteStaff', 'lightMace', 'longbow', 'paddedVest', 'paddedLegs', 'paddedBoots']
       .map((id) => ITEM_TEMPLATES[id]);
@@ -842,6 +850,10 @@ export class Game {
     this._lastSync = now;
     const p = this.player;
     useStore.setState({
+      pet: this.pet ? {
+        name: this.pet.name, hp: Math.round(this.pet.hp), maxHp: this.pet.maxHp,
+        dead: this.pet.dead, passive: this.pet.passive,
+      } : null,
       player: {
         name: p.name, cls: p.cls, classDef: { name: p.classDef.name, color: p.classDef.color, resource: p.classDef.resource },
         level: p.level, xp: p.xp, xpToNext: xpToNext(p.level),

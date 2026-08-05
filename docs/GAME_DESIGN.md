@@ -94,6 +94,10 @@ existing system has to learn about pets:
 - **Follows** at 2.5m, runs to catch up past 4m (hysteresis, so a strafing owner
   never makes it jitter), **teleports** to the owner's side past 30m or after 3
   seconds of trying to move and going nowhere. It can be blocked, never stuck.
+- **Commands** (pet frame, under the player frame): **Attack** pins the pup on
+  the current target — even one you haven't swung at yet; **Follow** recalls it
+  and leaves it *passive* until the next Attack order. The frame shows the
+  pup's health and its state (following / reviving).
 - **Fights** whatever the owner is fighting: it engages while `autoAttack` is on
   against a live hostile target, which the sim already turns on for a right-click
   pull, a Tab pull, and any offensive cast that lands. Bites every 2.0s for 60%
@@ -143,11 +147,19 @@ still misses a level 1 five percent of the time and keeps its full crit.
 
 ### Mob families, social aggro, disposition
 
-Every mob template carries a `family` (`wolf`, `gnawrat`, `boar`, `gnoll`,
-`spider`, `revenant`). When a mob aggros — from proximity *or* from being struck
-— it shouts once: idle, living, same-family mobs **within 15m** join the fight on
-the same target. Chief Whiskerfang is in the `gnawrat` family, so pulling the
-foragers next to his burrow can bring the chief with them.
+Every mob template carries a `family` (`youngwolf`, `valewolf`, `gnawrat`,
+`boar`, `gnoll`, `spider`, `revenant`). Families are per-pack on purpose:
+Young Wolves and Vale Wolves never cross-assist, so the starter meadow can be
+dense without chain pulls cascading into the next camp. When a mob aggros —
+from proximity *or* from being struck — it shouts once: idle, living,
+same-family mobs **within 8m** join, capped at **2 assists per pulse** (one
+bad pull is at most a 3-mob fight; 8m ≈ WoW's beast assist range). Chief
+Whiskerfang is in the `gnawrat` family, so pulling the foragers next to his
+burrow can bring the chief with them.
+
+Young Wolves are **neutral** (Northshire-style yellow): the level-1 kill
+target never swings first and pulls strictly solo — packs learn to bite back
+one tier later, with the Vale Wolves.
 
 - The shout does not chain: pulled mobs come, but they do not shout in turn.
   One bad pull is a fight, not a camp wipe.

@@ -40,6 +40,10 @@ export class Pet {
     this.hp = this.maxHp;
     this.attackTimer = 0;
     this.reviveTimer = 0;
+    // Commands (WoW pet bar): Attack pins a target; Follow recalls and goes
+    // passive — no auto-assist until the next Attack order.
+    this.orderedTarget = null;
+    this.passive = false;
     this.moving = false;
     this._chasing = false;
     this._stuckT = 0;
@@ -81,8 +85,21 @@ export class Pet {
     return healed;
   }
 
+  // ---- commands (UI intents arrive via Game.petAttack / Game.petFollow) ----
+  commandAttack(target) {
+    if (this.dead || !target || target.dead || !target.hostile) return;
+    this.orderedTarget = target;
+    this.passive = false;
+  }
+
+  commandFollow() {
+    this.orderedTarget = null;
+    this.passive = true;
+  }
+
   _die() {
     this.dead = true;
+    this.orderedTarget = null;
     this.reviveTimer = REVIVE_TIME;
     this.group.visible = false;
     this.model.setDead(false);
@@ -147,11 +164,17 @@ export class Pet {
       return;
     }
 
-    // Target: whatever the owner is actively fighting. `autoAttack` is the
-    // signal — the sim already flips it on for a right-click pull, a Tab pull,
-    // and any offensive cast that lands (Game#onOffensiveCast).
-    const t0 = g.targetEntity;
-    const tgt = (!o.dead && g.autoAttack && t0 && t0.hostile && !t0.dead) ? t0 : null;
+    // Target priority: an explicit Attack order first, then auto-assist on
+    // whatever the owner is actively fighting (`autoAttack` is the signal —
+    // the sim flips it on for pulls and landed offensive casts) unless the
+    // pet was recalled to passive with Follow.
+    if (this.orderedTarget && (this.orderedTarget.dead || !this.orderedTarget.hostile)) this.orderedTarget = null;
+    let t0 = this.orderedTarget;
+    if (!t0 && !this.passive && g.autoAttack) {
+      const auto = g.targetEntity;
+      if (auto && auto.hostile && !auto.dead) t0 = auto;
+    }
+    const tgt = !o.dead ? t0 : null;
 
     let moving = false;
     let attacking = false;

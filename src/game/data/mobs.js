@@ -1,13 +1,15 @@
 // Mob definitions + spawn zones.
 //
 // `family` drives social aggro: pulling one member wakes idle same-family mobs
-// within 15m (see Mob._socialPulse). `neutral: true` means the mob never starts
-// a fight and never joins one — it only swings back at whoever struck it.
+// within 8m, at most 2 assists per pulse (see Mob._socialPulse). Families are
+// per-pack on purpose — Young and Vale wolves never cross-assist. `neutral:
+// true` means the mob never starts a fight and never joins one — it only
+// swings back at whoever struck it.
 
 export const MOBS = {
   youngWolf: {
     id: 'youngWolf', name: 'Young Wolf', level: 1, hp: 32, dmg: [2, 4],
-    aggressive: false, family: 'wolf', xp: true, model: 'wolf', tint: 0x9a8a76, scale: 0.85,
+    aggressive: false, neutral: true, family: 'youngwolf', xp: true, model: 'wolf', tint: 0x9a8a76, scale: 0.85,
     lootTable: [
       { item: 'wolfFur', chance: 0.6 },
       { item: 'wolfPelt', chance: 0.5 },
@@ -15,7 +17,7 @@ export const MOBS = {
   },
   valeWolf: {
     id: 'valeWolf', name: 'Vale Wolf', level: 2, hp: 48, dmg: [3, 6],
-    aggressive: true, aggroRange: 9, family: 'wolf', model: 'wolf', tint: 0x6e6257, scale: 1.0,
+    aggressive: true, aggroRange: 9, family: 'valewolf', model: 'wolf', tint: 0x6e6257, scale: 1.0,
     lootTable: [
       { item: 'wolfFur', chance: 0.7 },
       { item: 'wolfPelt', chance: 0.65 },

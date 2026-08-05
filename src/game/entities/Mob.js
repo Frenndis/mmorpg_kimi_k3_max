@@ -21,7 +21,10 @@ export function proxyMaterial() {
 const ATTACK_RANGE = 2.2;
 const LEASH_RANGE = 45;
 // Social aggro: pulling one pack member wakes its family within this radius.
-const SOCIAL_RADIUS = 15;
+// 8m ≈ WoW's beast assist range; 15 was grabbing a third of a spawn area at
+// starter-zone density. Capped so one bad pull is at most a 3-mob fight.
+const SOCIAL_RADIUS = 8;
+const SOCIAL_MAX_ASSISTS = 2;
 // A melee swing lands at the impact frame of the animation, not on the frame the
 // swing starts — models.js chops down at ~0.35s into the 0.45s swing.
 const SWING_IMPACT = 0.35;
@@ -244,7 +247,7 @@ export class Mob {
         other.aggroed = true;
         other.state = 'chase';
         other.wanderTarget = null;
-        pulled++;
+        if (++pulled >= SOCIAL_MAX_ASSISTS) return pulled;
       }
     }
     return pulled;

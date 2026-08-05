@@ -1,4 +1,5 @@
 import PlayerFrame from './PlayerFrame.jsx'
+import PetFrame from './PetFrame.jsx'
 import TargetFrame from './TargetFrame.jsx'
 import XpBar from './XpBar.jsx'
 import ActionBar from './ActionBar.jsx'
@@ -30,7 +31,10 @@ export default function HUD() {
       {/* z-10: HUD root is click-through; interactive children re-enable events */}
       <div className="hud">
         <div className="hud-top-left">
-          <PlayerFrame />
+          <div className="pf-stack">
+            <PlayerFrame />
+            <PetFrame />
+          </div>
           <TargetFrame />
         </div>
         <ChatBox />
