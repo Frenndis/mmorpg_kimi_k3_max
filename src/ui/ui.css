@@ -900,10 +900,11 @@
 /* World map */
 .world-map {
   position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
-  width: 420px; max-height: 92vh; overflow: auto; pointer-events: auto;
+  width: min(420px, 92vw); max-height: 92vh; overflow: hidden; pointer-events: auto;
 }
 .world-map-canvas {
-  width: 100%; display: block; border: 1px solid #8a6d3b;
+  width: auto; height: min(76vh, 595px); max-width: 100%; display: block;
+  margin: 0 auto; border: 1px solid #8a6d3b;
   image-rendering: pixelated; background: #0a0c10;
 }
 .world-map-legend {

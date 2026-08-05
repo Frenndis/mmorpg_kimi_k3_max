@@ -3,12 +3,13 @@
 // displaced with the exact same function, so they always match.
 //
 // Layout (units = meters, origin at abbey courtyard):
-//   courtyard  x∈[-24,24],  z∈[-16,22]   (flattened to y≈0)
-//   vale       z∈(-240,-16)              (rolling hills, amp ≤ ~3.4 off-path)
-//   wall/gate  z = -238                  (ridge dips to 0 at the gate pass)
-//   emberwild  z∈[-565,-240]             (same fn + extra ruggedness term)
+//   Dawnreach Plateau: rounded rect x∈[-160,160], z∈[-255,+50], corner r=40,
+//     absolute height PLATEAU_H=18 (+ micro relief). Cliff band = edgeDist 0..12.
+//   The Descent: switchback ramp carved through the cliff band (see DESCENT).
+//   Lowland Emberwild: outside the plateau, y≈0, rugged noise, Karhold Keep.
 
 const clamp01 = (v) => (v < 0 ? 0 : v > 1 ? 1 : v);
+const lerp = (a, b, t) => a + (b - a) * t;
 
 export function smoothstep(a, b, x) {
   const t = clamp01((x - a) / (b - a));
@@ -21,48 +22,130 @@ function rectDist(x, z, x0, x1, z0, z1) {
   return Math.hypot(dx, dz);
 }
 
-function segDist(x, z, ax, az, bx, bz) {
-  const abx = bx - ax, abz = bz - az;
-  const len2 = abx * abx + abz * abz || 1;
-  const t = clamp01(((x - ax) * abx + (z - az) * abz) / len2);
-  return Math.hypot(x - (ax + abx * t), z - (az + abz * t));
+// ---------------------------------------------------------------- plateau
+export const PLATEAU_H = 18;
+// Rounded rectangle: x∈[-160,160], z∈[-255,+50], corner radius 40.
+const PR = { cx: 0, cz: -102.5, hx: 160, hz: 152.5, r: 40 };
+
+// TRUE signed distance to the plateau boundary (negative inside, world units).
+// This one function drives height blend, terrain coloring, and cliff collision.
+export function plateauEdgeDist(x, z) {
+  const qx = Math.abs(x - PR.cx) - (PR.hx - PR.r);
+  const qz = Math.abs(z - PR.cz) - (PR.hz - PR.r);
+  const ax = Math.max(qx, 0), az = Math.max(qz, 0);
+  return Math.hypot(ax, az) + Math.min(Math.max(qx, qz), 0) - PR.r;
 }
 
-// Roads. Main road: abbey (0,10) north through (0,-120) curving to the gate.
-// Branch east to the Gnawrat Burrow. Ash road: gate -> Karhold Keep.
-const MAIN_ROAD = [[0, 16], [0, -40], [-4, -90], [6, -140], [3, -190], [0, -238]];
-const BURROW_ROAD = [[6, -140], [40, -158], [75, -170], [102, -180]];
-const EMBER_ROAD = [[0, -238], [2, -320], [-4, -400], [0, -470]];
-
-function polyDist(x, z, pts) {
-  let d = Infinity;
+// ---------------------------------------------------------------- paths
+function buildPath(pts) {
+  const segs = [];
+  let total = 0;
   for (let i = 0; i < pts.length - 1; i++) {
-    d = Math.min(d, segDist(x, z, pts[i][0], pts[i][1], pts[i + 1][0], pts[i + 1][1]));
+    const [ax, az] = pts[i], [bx, bz] = pts[i + 1];
+    const len = Math.hypot(bx - ax, bz - az);
+    segs.push({ ax, az, bx, bz, len, start: total });
+    total += len;
   }
-  return d;
+  return { pts, segs, total };
 }
 
-// Distance to the nearest dirt road (used for flattening + vertex painting).
-export function pathDist(x, z) {
+function pathInfo(path, x, z) {
+  let bestD = Infinity, bestT = 0;
+  for (const s of path.segs) {
+    const dx = s.bx - s.ax, dz = s.bz - s.az;
+    const l2 = s.len * s.len || 1;
+    const t = clamp01(((x - s.ax) * dx + (z - s.az) * dz) / l2);
+    const d = Math.hypot(x - (s.ax + dx * t), z - (s.az + dz * t));
+    if (d < bestD) { bestD = d; bestT = (s.start + s.len * t) / path.total; }
+  }
+  return { d: bestD, t: bestT };
+}
+
+// One pass of Chaikin corner cutting (rounds the hairpins).
+function chaikin(pts) {
+  const out = [pts[0]];
+  for (let i = 0; i < pts.length - 1; i++) {
+    const [ax, az] = pts[i], [bx, bz] = pts[i + 1];
+    out.push(
+      [ax * 0.75 + bx * 0.25, az * 0.75 + bz * 0.25],
+      [ax * 0.25 + bx * 0.75, az * 0.25 + bz * 0.75],
+    );
+  }
+  out.push(pts[pts.length - 1]);
+  return out;
+}
+
+// The Descent: switchback ramp, top terrace -> bottom terrace.
+export const DESCENT_POINTS = [[-18, -240], [-20, -252], [-52, -268], [-14, -284], [-40, -300], [0, -316], [4, -322]];
+const DESCENT_SMOOTH = buildPath(chaikin(DESCENT_POINTS));
+const DESCENT_RAW = buildPath(DESCENT_POINTS);
+// Turnouts: the carriageway widens to r≈6 near these hairpin points.
+const TURNOUTS = [[-52, -268], [-14, -284], [-40, -300]];
+
+// t (0 top -> 1 bottom) comes from the Chaikin-smoothed centerline; the
+// distance also honors the raw polyline so the hairpin corners themselves
+// stay carriageway-flat (they are the turnouts — wider by design).
+export function descentInfo(x, z) {
+  const s = pathInfo(DESCENT_SMOOTH, x, z);
+  const r = pathInfo(DESCENT_RAW, x, z);
+  return { d: Math.min(s.d, r.d), t: s.t };
+}
+export function descentDist(x, z) {
+  return descentInfo(x, z).d;
+}
+
+// Roads on the plateau (dirt) and below (ash). Main road now ends at the
+// watch post / descent entrance; the ember road starts at the descent bottom.
+const MAIN_ROAD = buildPath([[0, 16], [0, -40], [-4, -90], [6, -140], [3, -190], [-10, -220], [-18, -240]]);
+const BURROW_ROAD = buildPath([[6, -140], [45, -155], [80, -168], [102, -180]]);
+const EAST_ROAD = buildPath([[45, -155], [80, -148], [120, -150]]);
+const EMBER_ROAD = buildPath([[4, -322], [2, -340], [-4, -400], [0, -470]]);
+
+export function plateauPathDist(x, z) {
   return Math.min(
-    polyDist(x, z, MAIN_ROAD),
-    polyDist(x, z, BURROW_ROAD),
-    polyDist(x, z, EMBER_ROAD),
+    pathInfo(MAIN_ROAD, x, z).d,
+    pathInfo(BURROW_ROAD, x, z).d,
+    pathInfo(EAST_ROAD, x, z).d,
   );
 }
-
-// Winding creek through the vale; crosses the main road (a ford) near z≈-95.
-export const CREEK_Z0 = -18;   // north end fade start
-export const CREEK_Z1 = -236;  // south end (before the wall)
-export function creekCenterX(z) {
-  return 26 * Math.sin((z + 95) * 0.028) + 10 * Math.sin((z + 40) * 0.06);
+export function emberRoadDist(x, z) {
+  return pathInfo(EMBER_ROAD, x, z).d;
 }
-export function creekDist(x, z) {
-  if (z > CREEK_Z0 || z < CREEK_Z1) return Infinity;
-  return Math.abs(x - creekCenterX(z));
+export function pathDist(x, z) {
+  return Math.min(plateauPathDist(x, z), emberRoadDist(x, z));
 }
 
-// Gentle rolling hills, max amplitude ≈ 3.4 before flattening masks.
+// ---------------------------------------------------------------- water
+// Lake Mira + shrine islet + stepping stones.
+export const LAKE = { x: 60, z: -60, r: 28, bed: 15.5, water: 16.4 };
+export const ISLET = { x: 52, z: -62, r: 4.2, top: 17.8 };
+// From the west shore (38,-58) to the islet's west edge — 5 stones, r≈1.2,
+// gap ≈ 0.25m edge to edge (walkable hops; no swimming required).
+export const STEPPING_STONES = (() => {
+  const dir = [ISLET.x - 38, ISLET.z + 58];
+  const len = Math.hypot(dir[0], dir[1]);
+  dir[0] /= len; dir[1] /= len;
+  const end = [ISLET.x - dir[0] * 4.0, ISLET.z - dir[1] * 4.0];
+  const out = [];
+  for (let i = 0; i < 5; i++) {
+    const t = i / 4;
+    out.push([lerp(38, end[0], t), lerp(-58, end[1], t)]);
+  }
+  return out;
+})();
+
+// Plateau creek: drains Lake Mira's west shore north along the west fields
+// to the waterfall lip at (-30,-252). Sampled longitudinal profile:
+// water surface 16.4 -> 16.25, bed 0.8 below that.
+export const FALLS_LIP = { x: -30, z: -252 };
+const CREEK_P = buildPath([[32, -60], [8, -88], [-10, -130], [-22, -175], [-28, -215], [-30, -252]]);
+export function creekPInfo(x, z) { return pathInfo(CREEK_P, x, z); }
+
+// Lowland creek: starts at the waterfall pool and winds into the Emberwild.
+const CREEK_L = buildPath([[-33, -261], [-62, -282], [-72, -315], [-60, -350], [-70, -400]]);
+export function creekLInfo(x, z) { return pathInfo(CREEK_L, x, z); }
+
+// ---------------------------------------------------------------- noise
 function rolling(x, z) {
   return (
     Math.sin(x * 0.021 + 1.7) * Math.cos(z * 0.017 - 0.6) * 1.5 +
@@ -71,7 +154,6 @@ function rolling(x, z) {
   );
 }
 
-// Rugged extra term blended in across the Emberwild.
 function rugged(x, z) {
   return (
     Math.sin(x * 0.05 + 3.1) * Math.cos(z * 0.043 + 0.7) * 1.6 +
@@ -79,36 +161,70 @@ function rugged(x, z) {
   );
 }
 
+// ---------------------------------------------------------------- height
 export function groundHeight(x, z) {
-  // Flatten factor: 0 = perfectly flat, 1 = full rolling hills.
-  let f = 1;
-  f = Math.min(f, smoothstep(0, 12, rectDist(x, z, -24, 24, -16, 22)));    // abbey courtyard
-  f = Math.min(f, smoothstep(0, 8, rectDist(x, z, -12, 12, -248, -228)));  // gate pass
-  f = Math.min(f, smoothstep(0, 10, Math.hypot(x - 100, z + 180) - 13));   // burrow clearing
-  f = Math.min(f, smoothstep(0, 18, Math.hypot(x, z + 480) - 30));         // keep clearing
-  f = Math.min(f, smoothstep(3.5, 10, pathDist(x, z)));                    // roads
+  const edge = plateauEdgeDist(x, z);
+  const di = descentInfo(x, z);
+  const eRoad = emberRoadDist(x, z);
+  const shoulderD = 1 - smoothstep(4.5, 11, di.d);
+  const shoulderE = 1 - smoothstep(4.5, 11, eRoad);
 
-  // Creek bed: flatten the surroundings so the channel reads at any hill phase.
-  const cd = creekDist(x, z);
-  if (cd !== Infinity) {
-    const endFade = smoothstep(CREEK_Z0, CREEK_Z0 - 12, z) * (1 - smoothstep(CREEK_Z1 + 12, CREEK_Z1, z));
-    f = Math.min(f, 1 - endFade * (1 - smoothstep(2, 7, cd)));
+  // ---------- lowland macro ----------
+  let fLow = 1;
+  fLow = Math.min(fLow, smoothstep(0, 18, Math.hypot(x, z + 480) - 30)); // keep clearing
+  fLow = Math.min(fLow, smoothstep(3, 9, eRoad));                        // ember road
+  let hLow = rolling(x, z) * fLow;
+
+  // Emberwild ruggedness, fading in away from the cliff, FULLY suppressed
+  // within the shoulder masks of the descent and of the ember road.
+  const ruggedScale = 1 - Math.max(shoulderD, shoulderE);
+  const ew = smoothstep(4, 30, edge);
+  if (ew > 0 && ruggedScale > 0) hLow += ew * rugged(x, z) * (0.3 + 0.7 * fLow) * ruggedScale;
+
+  // Lowland camp pads.
+  hLow = lerp(hLow, 1.0, 1 - smoothstep(9, 14, Math.hypot(x, z + 310)));   // Rella's camp
+  hLow = lerp(hLow, 0.6, 1 - smoothstep(6, 10, Math.hypot(x + 15, z + 330))); // Scout Vex
+
+  // Lowland creek: banks flattened toward 1.0, bed carved to ≈-0.3 (water 0.2).
+  const cl = creekLInfo(x, z);
+  if (cl.d < 9) {
+    const fade = 1 - smoothstep(0.85, 1, cl.t);
+    hLow = lerp(hLow, 1.0, (1 - smoothstep(3, 7, cl.d)) * fade);
+    hLow -= 1.3 * (1 - smoothstep(0.9, 3.2, cl.d)) * fade;
   }
 
-  let h = rolling(x, z) * f;
+  // ---------- plateau (absolute height, NOT additive) ----------
+  let fMicro = 1;
+  fMicro = Math.min(fMicro, smoothstep(0, 12, rectDist(x, z, -24, 24, -16, 22))); // courtyard
+  fMicro = Math.min(fMicro, smoothstep(0, 10, Math.hypot(x - 100, z + 180) - 13)); // burrow
+  fMicro = Math.min(fMicro, smoothstep(0, 6, rectDist(x, z, 108, 141, -161, -139))); // Eastvale hamlet
+  fMicro = Math.min(fMicro, smoothstep(0, 5, Math.hypot(x + 18, z + 244) - 8));    // watch post
+  fMicro = Math.min(fMicro, smoothstep(2.5, 8, plateauPathDist(x, z)));            // roads
+  let hPlat = PLATEAU_H + rolling(x, z) * 0.35 * fMicro;
 
-  // Low ridge along the wall line; dips to exactly 0 at the gate pass (x≈0).
-  h += 2.2 * Math.exp(-(((z + 238) / 14) ** 2)) * smoothstep(6, 18, Math.abs(x));
+  // Lake Mira: bed carved from the absolute plateau height, gentle banks.
+  hPlat = lerp(hPlat, LAKE.bed, 1 - smoothstep(20, 27, Math.hypot(x - LAKE.x, z - LAKE.z)));
+  // Shrine islet rises above the water; stepping stones walk out to it.
+  hPlat = lerp(hPlat, ISLET.top, 1 - smoothstep(4.2, 5.8, Math.hypot(x - ISLET.x, z - ISLET.z)));
+  for (const s of STEPPING_STONES) {
+    hPlat = lerp(hPlat, 16.6, 1 - smoothstep(1.0, 1.45, Math.hypot(x - s[0], z - s[1])));
+  }
+  // Plateau creek: sampled longitudinal bed profile, terminates at the lip.
+  const cp = creekPInfo(x, z);
+  if (cp.d < 5) hPlat = lerp(hPlat, 15.6 - 0.15 * cp.t, 1 - smoothstep(1.2, 4.0, cp.d));
 
-  // Emberwild ruggedness (fades in past the wall; roads/keep stay tamed by f).
-  const ew = smoothstep(-246, -300, z);
-  if (ew > 0) h += ew * rugged(x, z) * (0.3 + 0.7 * f);
+  // ---------- plateau <-> lowland blend over the 12m cliff band ----------
+  const mask = 1 - smoothstep(0, 12, edge);
+  let h = lerp(hLow, hPlat, mask);
 
-  // Carve the creek channel (reduced at road crossings -> shallow ford).
-  if (cd !== Infinity) {
-    const endFade = smoothstep(CREEK_Z0, CREEK_Z0 - 12, z) * (1 - smoothstep(CREEK_Z1 + 12, CREEK_Z1, z));
-    const ford = 0.35 + 0.65 * smoothstep(2, 5, pathDist(x, z));
-    h -= 1.5 * (1 - smoothstep(0.8, 3.8, cd)) * endFade * ford;
+  // ---------- descent ramp (applied AFTER the macro terrain) ----------
+  if (di.d < 12) {
+    let dTurn = Infinity;
+    for (const tp of TURNOUTS) dTurn = Math.min(dTurn, Math.hypot(x - tp[0], z - tp[1]));
+    const dEff = di.d - 1.5 * (1 - smoothstep(4, 7, dTurn)); // turnout widening
+    const carriageway = 1 - smoothstep(3.5, 4.5, dEff);      // flat ≈8m road
+    const rampH = 18.2 - 17.9 * di.t;                        // smooth ~12% grade
+    h = lerp(h, rampH, Math.max(carriageway, shoulderD * 0.55));
   }
 
   return h;

@@ -247,7 +247,7 @@ export class Player {
     this.resource = Math.min(100, this.resource + amount);
   }
 
-  takeDamage(amount, source) {
+  takeDamage(amount, _source) {
     if (this.dead) return;
     if (Math.random() < this.dodge) {
       this.game.floatingText.spawn(this.pos.clone().add(new THREE.Vector3(0, this.height, 0)), 'Dodge', 'miss');
@@ -327,7 +327,8 @@ export class Player {
     this.dead = false;
     this.hp = Math.round(this.maxHp * 0.5);
     this.resource = this.classDef.resource === 'rage' ? 0 : Math.round(this.maxResource * 0.5);
-    this.group.position.set(0, this.game.world.groundHeight(0, 10), 10);
+    const [rx, rz] = this.game.respawnPoint || [0, 10];
+    this.group.position.set(rx, this.game.world.groundHeight(rx, rz), rz);
     this.velocityY = 0;
     this.grounded = true;
     this.airVel.set(0, 0, 0);
@@ -853,17 +854,19 @@ export class Player {
     if (step) {
       const prevX = this.pos.x, prevZ = this.pos.z;
       let sx = step.x, sz = step.z;
-      // The gate is a plane, not a circle: while it is shut, only the crossing
-      // component of the step dies — sliding along the gate still works.
-      if (g.world.isGateClosed() && Math.abs(prevX + sx) < 6) {
-        const gz = g.world.gate.z;
-        if ((prevZ > gz && prevZ + sz <= gz) || (prevZ < gz && prevZ + sz >= gz)) sz = 0;
+      // Macro terrain boundaries use a swept test. Try the full step first;
+      // when blocked, resolve its axes in sequence so a diagonal run slides
+      // along a curved cliff or shoreline instead of stopping dead.
+      const nextX = prevX + sx, nextZ = prevZ + sz;
+      if (!g.world.blocksTerrainStep(prevX, prevZ, nextX, nextZ, MOVE_RADIUS)) {
+        this.pos.x = nextX;
+        this.pos.z = nextZ;
+      } else {
+        if (!g.world.blocksTerrainStep(prevX, prevZ, nextX, prevZ, MOVE_RADIUS)) this.pos.x = nextX;
+        if (!g.world.blocksTerrainStep(this.pos.x, prevZ, this.pos.x, nextZ, MOVE_RADIUS)) this.pos.z = nextZ;
       }
-      // Take the step, then push back out of whatever it entered. Sliding falls
-      // out of the geometry instead of being spelled out per axis, so a glancing
-      // run at a tree scrapes past it rather than stopping dead.
-      this.pos.x = prevX + sx;
-      this.pos.z = prevZ + sz;
+      // Push back out of local circular props. A glancing run at a tree scrapes
+      // past it while the macro sweep above protects cliffs and deep water.
       g.depenetrate(this.pos, MOVE_RADIUS);
       this.pos.x = THREE.MathUtils.clamp(this.pos.x, -BOUND_X, BOUND_X);
       this.pos.z = THREE.MathUtils.clamp(this.pos.z, BOUND_Z_MIN, BOUND_Z_MAX);

@@ -10,7 +10,7 @@ export default function QuestPing() {
   return (
     <div className="quest-pings">
       {pings.map((p) => (
-        <div key={p.ts} className="quest-ping">{p.text}</div>
+        <div key={p.id} className="quest-ping">{p.text}</div>
       ))}
     </div>
   )

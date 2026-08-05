@@ -7,8 +7,8 @@ ding level 2, and feel every inch of growth.
 ## Pillars
 
 1. **Slow burn progression** — every level matters, every green drop is a win.
-2. **A world with edges** — the starting zone is safe, walled, knowable. The
-   gate at its edge is a promise and a threat.
+2. **A world with edges** — the starting zone is a safe plateau, knowable,
+   with the burnt lowland visible from its rim. The descent is the promise.
 3. **Classic combat rhythm** — auto-attack + a small spell kit, GCD, mana,
    pulling one mob at a time, eating/drinking to recover.
 4. **Readable stylized graphics** — low-poly + vertex-color + baked-style
@@ -17,22 +17,32 @@ ding level 2, and feel every inch of growth.
 
 ## The World
 
-### Zone 1: Dawnshire Vale (starting zone, levels 1–6)
-A walled valley. Contains:
-- **Dawnshire Abbey** (starting town): quest givers, vendor, inn (rest area),
-  trainer. Players spawn in the abbey courtyard.
-- **The Vale**: rolling green hills, scattered pines, a creek. Mobs:
-  - Young Wolf (lvl 1–2, passive-ish, low HP)
-  - Vale Wolf (lvl 2–3, aggressive)
-  - Gnawrat Scavenger (lvl 3–4, kobold-like, camps around a burrow)
-- **Gnawrat Burrow** (mini-camp, lvl 4–5): Gnawrat Foragers + Boss: "Chief
-  Whiskerfang" (lvl 5 elite-ish, drops guaranteed green).
+### Zone 1: The Dawnreach Plateau (starting zone, levels 1–5/early 6)
+A high mesa (y≈18) — BOTW Great Plateau style. Its rim overlooks the burnt
+lowland: the future is visible from the start. Contains:
+- **Dawnshire Abbey** (starting town, south-center): quest givers, vendor,
+  inn, trainer. Player spawn.
+- **The Vale fields**: rolling green hills, pines, wolves.
+- **Lake Mira**: lake with a shrine islet (side quest, stepping stones) —
+  the BOTW discovery beat.
+- **Eastvale Logging Hamlet**: lodge, tents, mill yard and Logger Mina;
+  gnawrat fields surround its timber road.
+- **Gnawrat Burrow**: Chief Whiskerfang (first green weapon).
+- **The Fall of Mira**: the creek pours off the rim beside the descent.
+- **Watch Post**: Watcher Torvald at the top of the descent.
 
-### Zone 2: The Emberwild (outer world, levels 5–10+)
-Reached through the **North Gate** after the quest chain. Burned-orange forest,
-tougher mobs (Ember Boar, Charred Gnoll, Ash Spider), the ruins of
-**Karhold Keep** with the first "dungeon-lite" boss. Designed as the hook that
-pulls the player out — quests send you through the gate.
+### The Descent (level 6)
+A switchback ramp carved into the cliff face (18 → 0 over ~150m, ~12% grade).
+Beats: watch post + waterfall at the top, a broken merchant cart with Cragpaw
+Lookouts mid-way, Rella's Camp at the bottom (respawn bind). The cliff band is
+blocked to movement everywhere except the descent.
+
+### Zone 2: The Emberwild (outer world, levels 6–10)
+Reached by walking the Descent. Burned-orange forest, tougher mobs (Ember
+Boar, Charred Gnoll, Ash Spider), the ruins of **Karhold Keep** with the
+first "dungeon-lite" boss. Four quests carry the player from Rella's Camp
+through the neutral boars, gnoll warband and spider hollow to the Revenant.
+See docs/ZONE_REWORK.md for the full route.
 
 ## Classes (pick at character creation)
 
@@ -179,15 +189,21 @@ one tier later, with the Vale Wolves.
 - Rarity colors: Poor gray, Common white, Uncommon green, Rare blue,
   Epic purple (rare world drops).
 
-## Quests (starting chain — Northshire-style)
+## Quests (starting chain — plateau flow)
 
-1. **"A Threat Within"** — Kill 4 Young Wolves. (Quest giver: Marshal Dain, Abbey)
-2. **"Wolf Pelts for the Abbey"** — Collect 6 Vale Wolf Pelts.
-3. **"The Gnawrat Problem"** — Kill 6 Gnawrat Scavengers.
-4. **"Chief Whiskerfang"** — Slay the chief in the burrow. Reward: green weapon.
-5. **"Report to the Gate"** — Talk to Captain Rella at the North Gate.
-   → opens the gate, breadcrumb into the Emberwild.
-6. **"Into the Emberwild"** — Scout Karhold Keep (exploration quest, outer zone).
+1. **"A Threat Within"** — Kill 4 Young Wolves. (Marshal Dain, Abbey)
+2. **"Wolf Pelts for the Abbey"** — Collect 6 Vale Wolf Pelts. (Dain)
+3. **"The Logger's Plight"** — Breadcrumb to Logger Mina at Eastvale. (Dain → Mina)
+4. **"Gnawrats in the Log Piles"** — Kill 6 Gnawrat Scavengers. (Mina)
+5. **"The Shrine in the Lake"** — SIDE: explore the Lake Mira islet. (Anna)
+6. **"Chief Whiskerfang"** — Burrow boss; return to Anna for a class-compatible green weapon. (Mina → Anna)
+7. **"The Long Road Down"** — Report to Watcher Torvald at the watch post. (Dain → Torvald)
+8. **"Ambush on the Switchbacks"** — Kill 4 Cragpaw Lookouts mid-descent. (Torvald → Rella)
+9. **"Into the Emberwild"** — Find Scout Vex, scout Karhold Keep. (Rella)
+10. **"Embers on the Road"** — Cull 6 neutral Ember Boars; teaches deliberate pulls. (Rella)
+11. **"Break the Warband"** — Kill 6 Charred Gnolls and report forward. (Rella → Vex)
+12. **"Silken Ash"** — Clear 6 Ash Spiders from the western retreat. (Vex)
+13. **"The Fall of Karhold"** — Defeat the Karhold Revenant; return to Rella. (Vex → Rella)
 
 ## Systems checklist
 

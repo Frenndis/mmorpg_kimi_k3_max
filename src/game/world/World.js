@@ -1,8 +1,9 @@
-// World: terrain, sky, lighting, town, wall/gate, burrow, keep, vegetation.
-// House style per docs/THREEJS_DETAIL_TECHNIQUES.md: gradient sky dome matched
-// to FogExp2, hemisphere+sun rig with a texel-snapped follow shadow camera,
-// vertex-color painted flat-shaded terrain, InstancedMesh clutter, canvas
-// textures, merged static geometry per material. Detail through layering.
+// World: Dawnreach Plateau rework — terrain, sky, lighting, town, descent,
+// lake + shrine, camps, keep, vegetation. House style per
+// docs/THREEJS_DETAIL_TECHNIQUES.md: gradient sky dome matched to FogExp2,
+// hemisphere+sun rig with texel-snapped follow shadow camera, vertex-color
+// painted flat-shaded terrain, InstancedMesh clutter, canvas textures, merged
+// static geometry per material. Detail through layering.
 
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
@@ -10,12 +11,18 @@ import {
   toon, flat, canvasTexture, woodTexture, stoneTexture, roofTexture,
 } from '../engine/materials.js';
 import { SPAWN_AREAS } from '../data/mobs.js';
-import { groundHeight, pathDist, creekDist, creekCenterX, smoothstep } from './heightfield.js';
+import {
+  groundHeight, smoothstep, plateauEdgeDist, descentDist,
+  pathDist, emberRoadDist, creekPInfo, creekLInfo,
+  PLATEAU_H, LAKE, ISLET, STEPPING_STONES, FALLS_LIP,
+} from './heightfield.js';
 
-const GATE_Z = -238;
-const WALL_Z = -238;
 const BURROW = { x: 114, z: -184 }; // mound; spawn camp centered near (100,-180)
 const KEEP = { x: 0, z: -480 };
+const WATCH = { x: -18, z: -244 };  // watch post / descent entrance
+const RELLA = { x: 0, z: -310 };    // bottom camp
+const EASTVALE = { x: 120, z: -150 };
+const CART = { x: -14, z: -284 };   // broken cart turnout (mid-descent)
 
 // Zone atmosphere palettes (fog color == sky horizon color, per the bible).
 const ATMO_VALE = {
@@ -72,26 +79,23 @@ function withColor(geo, hex) {
   return geo;
 }
 
-// Gabled roof: ridge along x, base w(x) × d(z), height h. Non-indexed, uv'd.
+// Gabled roof / tent prism: ridge along x, base w(x) × d(z), height h.
 function gableRoofGeo(w, h, d) {
   const hw = w / 2, hd = d / 2;
   const A = [-hw, 0, -hd], B = [hw, 0, -hd], C = [hw, 0, hd], D = [-hw, 0, hd];
   const R1 = [-hw, h, 0], R2 = [hw, h, 0];
   const tris = [
-    // south slope (D,C,R2,R1)
-    D, C, R2, D, R2, R1,
-    // north slope (B,A,R1,R2)
-    B, A, R1, B, R1, R2,
-    // gable ends
-    A, D, R1, C, B, R2,
+    D, C, R2, D, R2, R1,   // south slope
+    B, A, R1, B, R1, R2,   // north slope
+    A, D, R1, C, B, R2,    // gable ends
   ];
   const pos = new Float32Array(tris.flat());
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
   const uv = new Float32Array((pos.length / 3) * 2);
   for (let i = 0; i < pos.length / 3; i++) {
-    uv[i * 2] = (pos[i * 3] + hw) / w * 3;
-    uv[i * 2 + 1] = (pos[i * 3 + 2] + hd) / d * 2 + pos[i * 3 + 1] / h;
+    uv[i * 2] = ((pos[i * 3] + hw) / w) * 3;
+    uv[i * 2 + 1] = ((pos[i * 3 + 2] + hd) / d) * 2 + pos[i * 3 + 1] / h;
   }
   geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
   geo.computeVertexNormals();
@@ -123,6 +127,17 @@ function bannerTexture(field = '#2a4a8a', border = '#d8c060') {
   });
 }
 
+function smokeTexture() {
+  return canvasTexture(64, (ctx, s) => {
+    const g = ctx.createRadialGradient(s / 2, s / 2, 2, s / 2, s / 2, s / 2);
+    g.addColorStop(0, 'rgba(200,195,190,0.55)');
+    g.addColorStop(0.6, 'rgba(180,175,170,0.22)');
+    g.addColorStop(1, 'rgba(170,165,160,0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, s, s);
+  });
+}
+
 export class World {
   constructor(scene) {
     this.scene = scene;
@@ -130,16 +145,14 @@ export class World {
     this.group.name = 'world';
     scene.add(this.group);
 
-    this.colliders = [];     // camera occlusion props ONLY — terrain is clamped
-                             // analytically against groundHeight(), never raycast.
+    this.colliders = [];
     this.obstacles = [];
-    this.gate = { open: false, z: GATE_Z };
-    this._gateT = 0; // 0 closed, 1 fully open
-
-    this._flames = [];       // { mesh, phase } — scale flicker
+    this._flames = [];       // { mesh, phase, base } — scale flicker
     this._swayers = [];      // { mesh, phase, amp } — banner sway
     this._torchLights = [];  // { light, base, phase } — intensity flicker
-    this._zoneBlend = 0;     // 0 vale -> 1 emberwild
+    this._smoke = [];        // { sprite, x, y, z, phase } — rising smoke
+    this._zoneBlend = 0;
+    this._targetX = 0;
     this._targetZ = 0;
 
     // Material buckets shared by every builder below (one draw call each).
@@ -157,9 +170,12 @@ export class World {
     this._buildTerrain();
     this._buildWater();
     this._buildTown();
-    this._buildWallAndGate();
+    this._buildWatchPost();
+    this._buildCamps();
+    this._buildShrine();
     this._buildBurrow();
     this._buildKeep();
+    this._buildParapet();
     this._buildVegetation();
     this._buildMountains();
     this._buildEmberFx();
@@ -176,7 +192,7 @@ export class World {
     sun.castShadow = true;
     sun.shadow.mapSize.set(2048, 2048);
     sun.shadow.camera.near = 1;
-    sun.shadow.camera.far = 180;
+    sun.shadow.camera.far = 220;
     sun.shadow.camera.left = -30;
     sun.shadow.camera.right = 30;
     sun.shadow.camera.top = 30;
@@ -189,12 +205,13 @@ export class World {
     this._sunOffset = new THREE.Vector3(40, 60, 25);
     this._shadowTexel = 60 / 2048;
 
-    // Cool counter-fill so silhouettes read; no shadow cost.
     const fill = new THREE.DirectionalLight(0x8fb6ff, 0.5);
     fill.position.set(-30, 20, -40);
     this.group.add(fill);
   }
 
+  // Point-light budget: abbey door, watch brazier, 2 campfires, burrow,
+  // 2 keep braziers = 7 total (≤ 10).
   _addPointLight(x, y, z, color, intensity, distance) {
     const l = new THREE.PointLight(color, intensity, distance, 2);
     l.position.set(x, y, z);
@@ -229,7 +246,6 @@ export class World {
           gl_FragColor = vec4(col, 1.0);
         }`,
     });
-    // Follows the shadow target (player) so it always wraps the camera.
     this._sky = new THREE.Mesh(new THREE.SphereGeometry(520, 32, 16), this._skyMat);
     this._sky.renderOrder = -10;
     this.group.add(this._sky);
@@ -237,10 +253,10 @@ export class World {
 
   // --------------------------------------------------------------- terrain
   _buildTerrain() {
-    // Covers x±175, z +30..-565. 2m quads, displaced by the analytic field.
-    const geo = new THREE.PlaneGeometry(350, 595, 175, 297);
+    // Covers x±175, z +65..-565 (plateau boundary south edge is z=+50 + band).
+    const geo = new THREE.PlaneGeometry(350, 630, 175, 315);
     geo.rotateX(-Math.PI / 2);
-    geo.translate(0, 0, -267.5);
+    geo.translate(0, 0, -250);
     const pos = geo.attributes.position;
     for (let i = 0; i < pos.count; i++) {
       pos.setY(i, groundHeight(pos.getX(i), pos.getZ(i)));
@@ -252,10 +268,9 @@ export class World {
     const mesh = new THREE.Mesh(g, flat(0xffffff, { vertexColors: true }));
     mesh.receiveShadow = true;
     this.group.add(mesh);
-    // Deliberately NOT a collider: the camera clamps against groundHeight()
-    // instead of raycasting these ~104k triangles every frame.
+    this.colliders.push(mesh);
 
-    // Stone-paved courtyard patch on top of the (flattened) terrain.
+    // Stone-paved courtyard patch on top of the (flattened) plateau top.
     const paveTex = stoneTexture('#9a917f', '#7c7466');
     paveTex.wrapS = paveTex.wrapT = THREE.RepeatWrapping;
     paveTex.repeat.set(7, 6);
@@ -264,7 +279,7 @@ export class World {
       flat(0xffffff, { map: paveTex }),
     );
     pave.rotation.x = -Math.PI / 2;
-    pave.position.set(0, 0.045, 3);
+    pave.position.set(0, PLATEAU_H + 0.045, 3);
     pave.receiveShadow = true;
     this.group.add(pave);
   }
@@ -280,35 +295,49 @@ export class World {
     const rockVale = new THREE.Color(0x7d7a72), rockEmber = new THREE.Color(0x4a4340);
     const emberA = new THREE.Color(0x74502f), emberB = new THREE.Color(0x8a5c33);
     const ash = new THREE.Color(0x5e564d), cobble = new THREE.Color(0x98928a);
+    const sand = new THREE.Color(0xa89060);
     const tmp = new THREE.Color();
 
     for (let i = 0; i < pos.count; i += 3) {
       const x = (pos.getX(i) + pos.getX(i + 1) + pos.getX(i + 2)) / 3;
+      const y = (pos.getY(i) + pos.getY(i + 1) + pos.getY(i + 2)) / 3;
       const z = (pos.getZ(i) + pos.getZ(i + 1) + pos.getZ(i + 2)) / 3;
       const ny = (nrm.getY(i) + nrm.getY(i + 1) + nrm.getY(i + 2)) / 3;
 
       const n1 = 0.5 + 0.5 * Math.sin(x * 0.11 + z * 0.07) * Math.sin(x * 0.05 - z * 0.09 + 1.3);
       const n2 = 0.5 + 0.5 * Math.sin(x * 0.23 - 2.1) * Math.cos(z * 0.19 + 0.7);
-      const ew = smoothstep(-238, -252, z); // zone blend across the wall
+      const edge = plateauEdgeDist(x, z);
+      const ew = smoothstep(2, 14, edge); // 0 plateau top -> 1 lowland
 
-      // Base grass / scorched palette
+      // Base grass (plateau) / scorched palette (below)
       c.lerpColors(grassA, grassB, n1);
       if (n2 > 0.72) c.lerp(dryGrass, (n2 - 0.72) * 2);
       tmp.lerpColors(emberA, emberB, n1);
       if (n2 > 0.6) tmp.lerp(ash, Math.min(1, (n2 - 0.6) * 2.5));
       c.lerp(tmp, ew);
 
-      // Steep slopes -> rock
+      // Steep slopes -> rock; the cliff band reads as rock grey-brown.
       const steep = smoothstep(0.78, 0.62, ny);
-      if (steep > 0) c.lerp(tmp.lerpColors(rockVale, rockEmber, ew), steep);
+      const band = edge > 0 ? smoothstep(0.5, 3, edge) * (1 - smoothstep(10, 13, edge)) : 0;
+      const rockW = Math.max(steep, band * 0.85);
+      if (rockW > 0) c.lerp(tmp.lerpColors(rockVale, rockEmber, ew), rockW);
 
-      // Creek banks -> mud
-      const cd = creekDist(x, z);
-      if (cd < 5) c.lerp(mud, (1 - smoothstep(2.5, 5, cd)) * 0.8 * (1 - ew));
+      // Creek banks / lake bed -> mud & sand
+      const cpd = creekPInfo(x, z).d;
+      if (cpd < 5) c.lerp(mud, (1 - smoothstep(2.5, 5, cpd)) * 0.7);
+      const cld = creekLInfo(x, z).d;
+      if (cld < 5) c.lerp(mud, (1 - smoothstep(2.5, 5, cld)) * 0.7);
+      const lakeD = Math.hypot(x - LAKE.x, z - LAKE.z);
+      if (lakeD < 29 && y < LAKE.water + 0.5) {
+        c.lerp(sand, (1 - smoothstep(24, 29, lakeD)) * 0.85);
+      }
 
-      // Dirt roads
+      // Dirt roads (plateau tan -> lowland ash) + descent carriageway
       const pm = 1 - smoothstep(2.2, 4.4, pathDist(x, z));
       if (pm > 0) c.lerp(tmp.lerpColors(dirtVale, dirtEmber, ew), pm);
+      const dd = descentDist(x, z);
+      const dm = 1 - smoothstep(3, 4.5, dd);
+      if (dm > 0) c.lerp(dirtVale, dm * 0.9);
 
       // Cobbled courtyard
       const cdx = Math.max(-22 - x, x - 22, 0);
@@ -324,29 +353,8 @@ export class World {
     g.setAttribute('color', new THREE.BufferAttribute(colors, 3));
   }
 
-  // ------------------------------------------------------------------ creek
-  _buildWater() {
-    const N = 68;
-    const positions = new Float32Array((N + 1) * 2 * 3);
-    const uvs = new Float32Array((N + 1) * 2 * 2);
-    const idx = [];
-    for (let i = 0; i <= N; i++) {
-      const z = -30 - (i / N) * 196; // -30 .. -226
-      const cx = creekCenterX(z);
-      const y = -0.55;
-      positions.set([cx - 3.2, y, z, cx + 3.2, y, z], i * 6);
-      uvs.set([0, i * 0.35, 1, i * 0.35], i * 4);
-      if (i < N) {
-        const a = i * 2;
-        idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
-      }
-    }
-    const geo = new THREE.BufferGeometry();
-    geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-    geo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
-    geo.setIndex(idx);
-    geo.computeVertexNormals();
-
+  // ------------------------------------------------------------------ water
+  _waterMaterial() {
     const waterTex = canvasTexture(128, (ctx, s) => {
       ctx.fillStyle = '#3a7a9a';
       ctx.fillRect(0, 0, s, s);
@@ -363,131 +371,194 @@ export class World {
       ctx.globalAlpha = 1;
     });
     waterTex.wrapS = waterTex.wrapT = THREE.RepeatWrapping;
-    this._waterTex = waterTex;
-
-    const mat = new THREE.MeshStandardMaterial({
+    return new THREE.MeshStandardMaterial({
       color: 0x9fd4e8, map: waterTex, transparent: true, opacity: 0.78,
       roughness: 0.2, metalness: 0.1, depthWrite: false,
     });
-    const water = new THREE.Mesh(geo, mat);
-    water.renderOrder = 2;
-    this.group.add(water);
+  }
+
+  _ribbon(points, width, yOfT, mat) {
+    // Ribbon along a polyline; yOfT(t) gives the surface height per sample.
+    const lens = [0];
+    for (let i = 1; i < points.length; i++) {
+      lens.push(lens[i - 1] + Math.hypot(points[i][0] - points[i - 1][0], points[i][1] - points[i - 1][1]));
+    }
+    const total = lens[lens.length - 1];
+    const positions = [];
+    const uvs = [];
+    const idx = [];
+    for (let i = 0; i < points.length; i++) {
+      const [px, pz] = points[i];
+      const [nx, nz] = points[Math.min(i + 1, points.length - 1)];
+      const [ox, oz] = points[Math.max(i - 1, 0)];
+      let dx = nx - ox, dz = nz - oz;
+      const l = Math.hypot(dx, dz) || 1;
+      dx /= l; dz /= l;
+      const t = lens[i] / total;
+      const y = yOfT(t);
+      positions.push(px - dz * width / 2, y, pz + dx * width / 2, px + dz * width / 2, y, pz - dx * width / 2);
+      uvs.push(0, lens[i] * 0.12, 1, lens[i] * 0.12);
+      if (i < points.length - 1) {
+        const a = i * 2;
+        idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
+      }
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+    geo.setIndex(idx);
+    geo.computeVertexNormals();
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.renderOrder = 2;
+    return mesh;
+  }
+
+  _buildWater() {
+    const mat = this._waterMaterial();
+    this._waterTex = mat.map;
+
+    // Lake Mira surface (y=16.4; bed carved to 15.5 in the heightfield).
+    const lake = new THREE.Mesh(new THREE.CircleGeometry(25, 36), mat);
+    lake.rotation.x = -Math.PI / 2;
+    lake.position.set(LAKE.x, LAKE.water, LAKE.z);
+    lake.renderOrder = 2;
+    this.group.add(lake);
+
+    // Plateau creek: follows the sampled longitudinal profile down to the lip.
+    const creekPts = [];
+    for (const p of [[32, -60], [8, -88], [-10, -130], [-22, -175], [-28, -215], [-30, -252]]) creekPts.push(p);
+    this.group.add(this._ribbon(creekPts, 3.2, (t) => 16.4 - 0.15 * t, mat));
+
+    // Waterfall: vertical streaked plane from the lip (16.4) to the pool (0.2).
+    const fallsTex = canvasTexture(128, (ctx, s) => {
+      ctx.fillStyle = '#4a8aaa';
+      ctx.fillRect(0, 0, s, s);
+      ctx.strokeStyle = '#cfe8f2';
+      for (let i = 0; i < 16; i++) {
+        ctx.globalAlpha = 0.25 + Math.random() * 0.4;
+        ctx.lineWidth = 1 + Math.random() * 3;
+        const x = Math.random() * s;
+        ctx.beginPath();
+        ctx.moveTo(x, 0);
+        ctx.lineTo(x + rand(-6, 6), s);
+        ctx.stroke();
+      }
+      ctx.globalAlpha = 1;
+    });
+    fallsTex.wrapS = fallsTex.wrapT = THREE.RepeatWrapping;
+    fallsTex.repeat.set(1.5, 3);
+    this._fallsTex = fallsTex;
+    const fallsMat = new THREE.MeshStandardMaterial({
+      color: 0xbfe0ee, map: fallsTex, transparent: true, opacity: 0.85,
+      roughness: 0.25, metalness: 0.05, side: THREE.DoubleSide, depthWrite: false,
+    });
+    const falls = new THREE.Mesh(new THREE.PlaneGeometry(4.5, LAKE.water - 0.2), fallsMat);
+    falls.position.set(FALLS_LIP.x, (LAKE.water + 0.2) / 2, FALLS_LIP.z - 2.2);
+    falls.renderOrder = 2;
+    this.group.add(falls);
+    // Small lip sheet connecting the creek end to the falls top.
+    const lip = new THREE.Mesh(new THREE.PlaneGeometry(4.5, 2.6), mat);
+    lip.rotation.x = -Math.PI / 2;
+    lip.position.set(FALLS_LIP.x, LAKE.water - 0.12, FALLS_LIP.z - 1.2);
+    lip.renderOrder = 2;
+    this.group.add(lip);
+
+    // Lowland pool at the falls base (y≈0.2) + creek ribbon heading north.
+    const pool = new THREE.Mesh(new THREE.CircleGeometry(5, 20), mat);
+    pool.rotation.x = -Math.PI / 2;
+    pool.position.set(-33, 0.2, -261);
+    pool.renderOrder = 2;
+    this.group.add(pool);
+    const lowPts = [[-33, -261], [-62, -282], [-72, -315], [-60, -350], [-70, -400]];
+    this.group.add(this._ribbon(lowPts, 5, () => 0.2, mat));
   }
 
   // ------------------------------------------------------------------- town
   _buildTown() {
     const S = this._stone, W = this._wood, R = this._roof, I = this._iron;
     const G = this._glow, C = this._cloth;
-    const gh = groundHeight;
+    const Y = PLATEAU_H; // courtyard is flattened to exactly PLATEAU_H
 
-    // === Dawnshire Abbey (-14,-21) + Hearthstone Inn (16.5,-6) ===
-    // Both are hollow: 4 wall segments around a real interior (see below).
-    this._buildAbbey();
-    this._buildInn();
+    // === Dawnshire Abbey (0,-21), door faces south into the courtyard ===
+    S.add(BOX, 0, Y + 3, -21, { sx: 14, sy: 6, sz: 9 });                    // hall
+    R.add(gableRoofGeo(15.5, 4.6, 10.5), 0, Y + 6, -21);                    // steep blue roof
+    S.add(BOX, 8.5, Y + 5.5, -22, { sx: 3.4, sy: 11, sz: 3.4 });            // bell tower
+    R.add(CONE8, 8.5, Y + 12.6, -22, { sx: 2.6, sy: 3.2, sz: 2.6, ry: Math.PI / 4 });
+    W.add(BOX, 8.5, Y + 15.1, -22, { sx: 0.16, sy: 1.6, sz: 0.16 });        // cross post
+    W.add(BOX, 8.5, Y + 15.35, -22, { sx: 0.9, sy: 0.16, sz: 0.16 });       // cross bar
+    for (const [dx, dz] of [[0, 1.75], [0, -1.75], [1.75, 0], [-1.75, 0]]) {
+      I.add(BOX, 8.5 + dx, Y + 9.6, -22 + dz, { sx: dx ? 0.1 : 1.5, sy: 2, sz: dz ? 0.1 : 1.5 });
+    }
+    G.add(CYL8, 8.5, Y + 9.4, -22, { sx: 0.45, sy: 0.7, sz: 0.45 });        // bell glows warm
+    W.add(BOX, 0, Y + 1.5, -16.42, { sx: 2.4, sy: 3, sz: 0.25 });           // wooden door
+    S.add(BOX, 0, Y + 0.15, -15.6, { sx: 4, sy: 0.3, sz: 1.6 });            // steps
+    S.add(BOX, 0, Y + 0.42, -16.1, { sx: 3.2, sy: 0.25, sz: 1 });
+    for (const wx of [-4.5, -1.5, 1.5, 4.5]) {
+      G.add(BOX, wx, Y + 3.4, -16.44, { sx: 1, sy: 1.6, sz: 0.12 });
+      G.add(BOX, wx, Y + 3.4, -25.56, { sx: 1, sy: 1.6, sz: 0.12 });
+    }
+    G.add(CYL8, 0, Y + 4.9, -16.44, { sx: 0.8, sy: 0.12, sz: 0.8, rx: Math.PI / 2 });
+    this._addTorch(-1.8, Y + 2.6, -16.2);
+    this._addTorch(1.8, Y + 2.6, -16.2);
+    this._addPointLight(0, Y + 3, -15.2, 0xffb060, 22, 15);
+    this.obstacles.push(
+      { x: -4, z: -21, r: 4.8 }, { x: 4, z: -21, r: 4.8 }, { x: 8.5, z: -22, r: 2.7 },
+    );
+
+    // === Inn hut (17,-6), door faces the courtyard ===
+    S.add(BOX, 17, Y + 1.8, -6, { sx: 6, sy: 3.6, sz: 5 });
+    R.add(gableRoofGeo(7, 2.4, 6), 17, Y + 3.6, -6);
+    S.add(BOX, 19.2, Y + 5.2, -7.5, { sx: 0.9, sy: 2.4, sz: 0.9 });         // chimney
+    W.add(BOX, 13.94, Y + 1.1, -6, { sx: 0.2, sy: 2.2, sz: 1.3 });          // door
+    G.add(BOX, 13.94, Y + 2, -4, { sx: 0.12, sy: 0.9, sz: 0.9 });
+    G.add(BOX, 13.94, Y + 2, -8, { sx: 0.12, sy: 0.9, sz: 0.9 });
+    G.add(BOX, 17, Y + 2, -3.44, { sx: 1, sy: 0.9, sz: 0.12 });
+    this.obstacles.push({ x: 17, z: -6, r: 4 });
 
     // === Vendor stall (15,3) behind Bram Goodbarrel (12,2) ===
     for (const [px, pz] of [[13.8, 1.6], [16.2, 1.6], [13.8, 4.4], [16.2, 4.4]]) {
-      W.add(CYL6, px, 1.1, pz, { sx: 0.09, sy: 2.2, sz: 0.09 });
+      W.add(CYL6, px, Y + 1.1, pz, { sx: 0.09, sy: 2.2, sz: 0.09 });
     }
-    W.add(BOX, 15, 0.95, 3, { sx: 2.8, sy: 0.35, sz: 2 });                 // counter
-    W.add(BOX, 16.6, 0.5, 1, { s: 0.8 });                                  // crate
-    W.add(BOX, 16.9, 1.2, 1.3, { s: 0.55 });                               // crate
-    W.add(CYL8, 13.2, 0.5, 4.8, { sx: 0.45, sy: 1, sz: 0.45 });            // barrel
-    // Striped awning (sloped cloth)
-    C.add(BOX, 15, 2.5, 3, { sx: 3.2, sy: 0.08, sz: 3.4, rx: -0.18 });
+    W.add(BOX, 15, Y + 0.95, 3, { sx: 2.8, sy: 0.35, sz: 2 });
+    W.add(BOX, 16.6, Y + 0.5, 1, { s: 0.8 });
+    W.add(BOX, 16.9, Y + 1.2, 1.3, { s: 0.55 });
+    W.add(CYL8, 13.2, Y + 0.5, 4.8, { sx: 0.45, sy: 1, sz: 0.45 });
+    C.add(BOX, 15, Y + 2.5, 3, { sx: 3.2, sy: 0.08, sz: 3.4, rx: -0.18 });  // striped awning
     this.obstacles.push({ x: 15, z: 3, r: 2.2 }, { x: 16.6, z: 1, r: 0.9 }, { x: 13.2, z: 4.8, r: 0.7 });
-
-    // Vendor's stock: crates + barrels stacked behind the stall (one circle).
-    W.add(BOX, 18.1, 0.45, 4.2, { sx: 0.9, sy: 0.9, sz: 0.9, ry: 0.2 });
-    W.add(BOX, 18.0, 1.18, 4.25, { sx: 0.6, sy: 0.56, sz: 0.6, ry: -0.5 });
-    W.add(CYL8, 17.8, 0.55, 5.5, { sx: 0.44, sy: 1.1, sz: 0.44 });
-    I.add(CYL8, 17.8, 0.85, 5.5, { sx: 0.47, sy: 0.09, sz: 0.47 });        // barrel hoop
-    W.add(CYL8, 18.6, 0.5, 6.4, { sx: 0.4, sy: 1, sz: 0.4, rz: Math.PI / 2, ry: 0.4 });
-    C.add(BOX, 17.0, 0.24, 5.4, { sx: 0.9, sy: 0.48, sz: 0.7, ry: 0.6 });  // grain sack
-    this.obstacles.push({ x: 18, z: 5, r: 1.5 });
-
-    // === Notice board by Marshal Dain (4,8) — quests and bounties ===
-    const nb = { x: 7.6, z: 9.2, ry: -0.42 };
-    for (const s of [-0.75, 0.75]) {
-      W.add(CYL6, nb.x + Math.cos(nb.ry) * s, 0.75, nb.z - Math.sin(nb.ry) * s,
-        { sx: 0.12, sy: 1.5, sz: 0.12 });
-    }
-    W.add(BOX, nb.x, 1.45, nb.z, { sx: 1.9, sy: 1.1, sz: 0.12, ry: nb.ry });
-    R.add(gableRoofGeo(2.2, 0.45, 0.7), nb.x, 2.0, nb.z, { ry: nb.ry });   // little shingle cap
-    for (const [s, h, w] of [[-0.55, 1.6, 0.42], [0.05, 1.45, 0.5], [0.62, 1.62, 0.36]]) {
-      this._bone.add(BOX, nb.x + Math.cos(nb.ry) * s + Math.sin(nb.ry) * 0.08, h,
-        nb.z - Math.sin(nb.ry) * s + Math.cos(nb.ry) * 0.08,
-        { sx: w, sy: 0.5, sz: 0.02, ry: nb.ry, rz: (s % 0.3) * 0.4 });     // pinned notices
-    }
-    this.obstacles.push({ x: nb.x, z: nb.z, r: 0.6 });
-
-    // === Straw bales in the quiet south-east corner (stable-ish) ===
-    for (const [hx, hz, hy, hr] of [[18.3, 12.6, 0.45, 0.55], [18.5, 13.7, 0.45, 0.55], [18.4, 13.1, 1.28, 0.5]]) {
-      this._bone.add(CYL8, hx, hy, hz, { sx: hr, sy: 1.1, sz: hr, rz: Math.PI / 2, ry: 0.1 });
-      W.add(BOX, hx, hy, hz, { sx: 0.06, sy: hr * 2.06, sz: hr * 2.06 });  // baling twine
-    }
-    W.add(CYL6, 17.2, 0.8, 12.2, { sx: 0.05, sy: 1.6, sz: 0.05, rz: 0.35 }); // leaning pitchfork
-    this._dirt.add(BOX, 17.4, 0.05, 13.4, { sx: 2.2, sy: 0.1, sz: 2.4 });    // trodden straw
-    this.obstacles.push({ x: 18.4, z: 13.1, r: 1.1 });
-
-    // === Lamp posts lighting the road out of the courtyard ===
-    for (const [lx, lz] of [[-3.6, -15.5], [3.6, -15.5], [-8.8, -14.6]]) {
-      const ly = gh(lx, lz);
-      I.add(CYL6, lx, ly + 1.5, lz, { sx: 0.09, sy: 3, sz: 0.09 });
-      I.add(CYL6, lx, ly + 3.02, lz, { sx: 0.3, sy: 0.06, sz: 0.3 });
-      I.add(CONE8, lx, ly + 3.3, lz, { sx: 0.34, sy: 0.35, sz: 0.34 });
-      G.add(BOX, lx, ly + 2.72, lz, { sx: 0.3, sy: 0.5, sz: 0.3 });
-      this.obstacles.push({ x: lx, z: lz, r: 0.3 });
-    }
-
-    // === Garden patches against the abbey's south wall (decorative, no collision) ===
-    for (const [gx, gz] of [[-18.4, -15.1], [-9.6, -15.1]]) {
-      this._dirt.add(BOX, gx, 0.07, gz, { sx: 3.6, sy: 0.14, sz: 1.3 });
-      for (const ex of [-1.9, 1.9]) S.add(BOX, gx + ex, 0.12, gz, { sx: 0.3, sy: 0.24, sz: 1.4 });
-      this._flowerBeds = this._flowerBeds || [];
-      this._flowerBeds.push({ x: gx, z: gz, y: 0.1, rx: 1.6, rz: 0.5 });
-    }
 
     // === Training dummies (west side, near trainer at (-12,2)) ===
     for (const [dx, dz, ry] of [[-16, 4, 0.3], [-18, 7, -0.4], [-16, 10, 0.9]]) {
-      W.add(CYL6, dx, gh(dx, dz) + 0.7, dz, { sx: 0.14, sy: 1.4, sz: 0.14 });
-      W.add(CYL6, dx, gh(dx, dz) + 1.35, dz, { sx: 0.09, sy: 1.5, sz: 0.09, rz: Math.PI / 2, ry });
-      W.add(SPHERE, dx, gh(dx, dz) + 1.75, dz, { sx: 0.28, sy: 0.34, sz: 0.28 });
+      W.add(CYL6, dx, Y + 0.7, dz, { sx: 0.14, sy: 1.4, sz: 0.14 });
+      W.add(CYL6, dx, Y + 1.35, dz, { sx: 0.09, sy: 1.5, sz: 0.09, rz: Math.PI / 2, ry });
+      W.add(SPHERE, dx, Y + 1.75, dz, { sx: 0.28, sy: 0.34, sz: 0.28 });
       this.obstacles.push({ x: dx, z: dz, r: 0.6 });
     }
 
     // === Well (-4,-8) ===
-    S.add(CYL8, -4, 0.5, -8, { sx: 1.15, sy: 1, sz: 1.15 });
-    W.add(CYL6, -4.9, 1.4, -8, { sx: 0.08, sy: 1.8, sz: 0.08 });
-    W.add(CYL6, -3.1, 1.4, -8, { sx: 0.08, sy: 1.8, sz: 0.08 });
-    R.add(gableRoofGeo(2.6, 0.9, 1.6), -4, 2.3, -8, { ry: Math.PI / 2 });
-    W.add(CYL6, -4, 1.9, -8, { sx: 0.06, sy: 1.8, sz: 0.06, rz: Math.PI / 2 });
-    W.add(BOX, -4, 1.1, -8, { s: 0.3 });                                   // bucket
-    // Rope off the winch, iron crank, spare bucket and a wet ring of stone.
-    this._bone.add(CYL6, -4, 1.56, -8, { sx: 0.035, sy: 0.72, sz: 0.035 });
-    I.add(CYL6, -3.02, 1.9, -8, { sx: 0.05, sy: 0.34, sz: 0.05, rz: Math.PI / 2 });
-    I.add(CYL6, -2.85, 1.72, -8, { sx: 0.04, sy: 0.38, sz: 0.04 });
-    W.add(CYL8, -2.86, 1.53, -8, { sx: 0.07, sy: 0.16, sz: 0.07, rz: Math.PI / 2 }); // handle grip
-    W.add(BOX, -5.2, 0.16, -8.9, { sx: 0.34, sy: 0.32, sz: 0.34, ry: 0.5 });         // spare bucket
-    S.add(CYL8, -4, 0.03, -8, { sx: 2.1, sy: 0.06, sz: 2.1 });                       // worn kerb
+    S.add(CYL8, -4, Y + 0.5, -8, { sx: 1.15, sy: 1, sz: 1.15 });
+    W.add(CYL6, -4.9, Y + 1.4, -8, { sx: 0.08, sy: 1.8, sz: 0.08 });
+    W.add(CYL6, -3.1, Y + 1.4, -8, { sx: 0.08, sy: 1.8, sz: 0.08 });
+    R.add(gableRoofGeo(2.6, 0.9, 1.6), -4, Y + 2.3, -8, { ry: Math.PI / 2 });
+    W.add(CYL6, -4, Y + 1.9, -8, { sx: 0.06, sy: 1.8, sz: 0.06, rz: Math.PI / 2 });
+    W.add(BOX, -4, Y + 1.1, -8, { s: 0.3 });
     this.obstacles.push({ x: -4, z: -8, r: 1.4 });
 
     // === Lamp posts (emissive heads; no extra point lights) ===
     for (const [lx, lz] of [[-8, 14], [8, 14], [-8, -10], [8, -10]]) {
-      I.add(CYL6, lx, 1.4, lz, { sx: 0.09, sy: 2.8, sz: 0.09 });
-      I.add(BOX, lx, 2.85, lz, { sx: 0.5, sy: 0.1, sz: 0.5 });
-      G.add(BOX, lx, 2.6, lz, { sx: 0.32, sy: 0.42, sz: 0.32 });
+      I.add(CYL6, lx, Y + 1.4, lz, { sx: 0.09, sy: 2.8, sz: 0.09 });
+      I.add(BOX, lx, Y + 2.85, lz, { sx: 0.5, sy: 0.1, sz: 0.5 });
+      G.add(BOX, lx, Y + 2.6, lz, { sx: 0.32, sy: 0.42, sz: 0.32 });
       this.obstacles.push({ x: lx, z: lz, r: 0.3 });
     }
 
     // === Flower beds ===
+    this._flowerBeds = [];
     for (const [bx, bz] of [[8, 12], [-9, 13]]) {
-      this._dirt.add(BOX, bx, 0.14, bz, { sx: 4, sy: 0.28, sz: 1.6 });
-      W.add(BOX, bx, 0.28, bz - 0.85, { sx: 4.2, sy: 0.18, sz: 0.12 });
-      W.add(BOX, bx, 0.28, bz + 0.85, { sx: 4.2, sy: 0.18, sz: 0.12 });
+      this._dirt.add(BOX, bx, Y + 0.14, bz, { sx: 4, sy: 0.28, sz: 1.6 });
+      W.add(BOX, bx, Y + 0.28, bz - 0.85, { sx: 4.2, sy: 0.18, sz: 0.12 });
+      W.add(BOX, bx, Y + 0.28, bz + 0.85, { sx: 4.2, sy: 0.18, sz: 0.12 });
       this.obstacles.push({ x: bx, z: bz, r: 1.9 });
-      this._flowerBeds = this._flowerBeds || [];
-      this._flowerBeds.push({ x: bx, z: bz });
+      this._flowerBeds.push({ x: bx, z: bz, y: Y + 0.28 });
     }
 
     // === Courtyard perimeter fence (gap at the north road exit) ===
@@ -498,240 +569,26 @@ export class World {
       for (let i = 0; i <= n; i++) {
         const t = i / n;
         const fx = x0 + (x1 - x0) * t, fz = z0 + (z1 - z0) * t;
-        W.add(BOX, fx, 0.55, fz, { sx: 0.14, sy: 1.1, sz: 0.14 });
+        W.add(BOX, fx, Y + 0.55, fz, { sx: 0.14, sy: 1.1, sz: 0.14 });
         this.obstacles.push({ x: fx, z: fz, r: 0.35 });
       }
       const cx = (x0 + x1) / 2, cz = (z0 + z1) / 2;
-      W.add(BOX, cx, 0.85, cz, { sx: 0.08, sy: 0.1, sz: len, ry });
-      W.add(BOX, cx, 0.45, cz, { sx: 0.08, sy: 0.1, sz: len, ry });
+      W.add(BOX, cx, Y + 0.85, cz, { sx: 0.08, sy: 0.1, sz: len, ry });
+      W.add(BOX, cx, Y + 0.45, cz, { sx: 0.08, sy: 0.1, sz: len, ry });
     };
-    fenceLine(-21, -13, -3.2, -13);   // north, west of gate gap
-    fenceLine(3.2, -13, 21, -13);     // north, east of gate gap
-    fenceLine(-21, -13, -21, 19);     // west
-    fenceLine(21, -13, 21, 19);       // east
-    fenceLine(-21, 19, 21, 19);       // south
-  }
+    fenceLine(-21, -13, -3.2, -13);
+    fenceLine(3.2, -13, 21, -13);
+    fenceLine(-21, -13, -21, 19);
+    fenceLine(21, -13, 21, 19);
+    fenceLine(-21, 19, 21, 19);
 
-  // ------------------------------------------------- enterable buildings
-  // Movement is circle depenetration (Game.depenetrate), so a wall is a ROW of
-  // circles laid on the wall centreline. Spacing math, with player radius
-  // p=0.45, circle radius r and half wall thickness h: midway between two
-  // circles spaced s apart the player's centre can reach
-  //   y = sqrt((r+p)^2 - (s/2)^2)
-  // off the centreline. y > 0 means the row can never be walked through, and
-  // y > p - h keeps the body inside the wall volume so nothing pokes out the
-  // far side. Every (r, s, h) triple used below clears both, which is why the
-  // rows are wider spaced than a naive "overlap the circles" rule would give —
-  // that rule would need ~120 circles for these two footprints.
-  _wallObstacles(x0, z0, x1, z1, r, step, skipStart = false, skipEnd = false) {
-    const len = Math.hypot(x1 - x0, z1 - z0);
-    const n = Math.max(1, Math.ceil(len / step));
-    for (let i = skipStart ? 1 : 0; i <= (skipEnd ? n - 1 : n); i++) {
-      const t = i / n;
-      this.obstacles.push({ x: x0 + (x1 - x0) * t, z: z0 + (z1 - z0) * t, r });
-    }
-  }
-
-  // Terrain-following floor patch: the player's y is always groundHeight(), so
-  // a flat interior slab would either bury their feet or float. UVs are scaled
-  // to `tile` metres so the shared bucket texture keeps its real-world size.
-  _floorGeo(cx, cz, w, d, yOff = 0.05, tile = 2) {
-    const g = new THREE.PlaneGeometry(w, d, Math.ceil(w / 1.5), Math.ceil(d / 1.5));
-    g.rotateX(-Math.PI / 2);
-    g.translate(cx, 0, cz);
-    const pos = g.attributes.position;
-    for (let i = 0; i < pos.count; i++) {
-      pos.setY(i, groundHeight(pos.getX(i), pos.getZ(i)) + yOff);
-    }
-    const uv = g.attributes.uv;
-    for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * (w / tile), uv.getY(i) * (d / tile));
-    g.computeVertexNormals();
-    return g;
-  }
-
-  // === Dawnshire Abbey (-14,-21) — hall you can walk into ===
-  // 14x9 shell, 1.2 thick walls, 2.2x3.2 doorway on the courtyard (south) side,
-  // stone vault ceiling at y=5.6 (camera pulls in indoors, WoW-style).
-  _buildAbbey() {
-    const S = this._stone, W = this._wood, R = this._roof, I = this._iron;
-    const G = this._glow, C = this._cloth;
-    const gh = groundHeight;
-    const cx = -14, cz = -21;             // hall centre
-    const hw = 7, hd = 4.5, t = 1.2;      // half extents, wall thickness
-    const mx = hw - t / 2, mz = hd - t / 2;   // wall centrelines
-    const wy = 2.4, wh = 7.2;             // buried 1.2 into the slope, top at y=6
-    const dw = 1.1, dh = 3.2;             // doorway half-width, height
-
-    // --- shell: 4 wall runs with a gap, lintel over it, vault, floor ---
-    S.add(BOX, cx, wy, cz - mz, { sx: hw * 2, sy: wh, sz: t });                     // north
-    S.add(BOX, cx - (hw + dw) / 2, wy, cz + mz, { sx: hw - dw, sy: wh, sz: t });    // south-west
-    S.add(BOX, cx + (hw + dw) / 2, wy, cz + mz, { sx: hw - dw, sy: wh, sz: t });    // south-east
-    S.add(BOX, cx, (dh + 6) / 2, cz + mz, { sx: dw * 2, sy: 6 - dh, sz: t });       // lintel
-    S.add(BOX, cx - mx, wy, cz, { sx: t, sy: wh, sz: hd * 2 - t * 2 });             // west
-    S.add(BOX, cx + mx, wy, cz, { sx: t, sy: wh, sz: hd * 2 - t * 2 });             // east
-    S.add(BOX, cx, 5.85, cz, { sx: mx * 2, sy: 0.5, sz: mz * 2 });                  // vault
-    S.add(this._floorGeo(cx, cz, hw * 2 - t * 2, hd * 2 - t * 2, 0.05, 2), 0, 0, 0);
-    R.add(gableRoofGeo(15.5, 4.6, 10.5), cx, 6, cz);                                // steep blue roof
-    for (const bz of [-2.6, 0, 2.6]) {
-      W.add(BOX, cx, 5.4, cz + bz, { sx: 12.6, sy: 0.28, sz: 0.34 });               // ceiling beams
-    }
-    // Doorway jambs + the two leaves, standing open inside the nave.
-    for (const s of [-1, 1]) {
-      S.add(BOX, cx + s * (dw + 0.12), 1.6, cz + mz, { sx: 0.24, sy: 3.2, sz: t + 0.1 });
-      W.add(BOX, cx + s * 1.19, 1.55, cz + mz - t / 2 - 0.52,
-        { sx: 1.05, sy: 3, sz: 0.14, ry: s < 0 ? 1.745 : Math.PI - 1.745 });
-    }
-
-    // --- bell tower (solid) ---
-    S.add(BOX, -5.5, 5.5, -22, { sx: 3.4, sy: 11, sz: 3.4 });
-    R.add(CONE8, -5.5, 12.6, -22, { sx: 2.6, sy: 3.2, sz: 2.6, ry: Math.PI / 4 });
-    W.add(BOX, -5.5, 15.1, -22, { sx: 0.16, sy: 1.6, sz: 0.16 });           // cross post
-    W.add(BOX, -5.5, 15.35, -22, { sx: 0.9, sy: 0.16, sz: 0.16 });          // cross bar
-    for (const [dx, dz, ry] of [[0, 1.75, 0], [0, -1.75, Math.PI], [1.75, 0, Math.PI / 2], [-1.75, 0, -Math.PI / 2]]) {
-      I.add(BOX, -5.5 + dx, 9.6, -22 + dz, { sx: dx ? 0.1 : 1.5, sy: 2, sz: dz ? 0.1 : 1.5, ry });
-    }
-    G.add(CYL8, -5.5, 9.4, -22, { sx: 0.45, sy: 0.7, sz: 0.45 });           // bell glows warm
-
-    // --- entrance apron, windows, door torches (outside) ---
-    // A flat flagstone stoop rather than steps: the player's feet sit on
-    // groundHeight(), so anything raised at the doorway just clips through them.
-    S.add(this._floorGeo(cx, -15.6, 4.6, 2.4, 0.06, 2), 0, 0, 0);
-    for (const s of [-1, 1]) S.add(BOX, cx + s * 2.35, 0.12, -15.6, { sx: 0.3, sy: 0.24, sz: 2.4 });
-    for (const wx of [-18.5, -15.5, -12.5, -9.5]) {
-      G.add(BOX, wx, 3.4, -16.44, { sx: 1, sy: 1.6, sz: 0.12 });            // outside panes
-      G.add(BOX, wx, 3.4, -25.56, { sx: 1, sy: 1.6, sz: 0.12 });
-      G.add(BOX, wx, 3.4, cz + mz - t / 2 - 0.06, { sx: 0.9, sy: 1.5, sz: 0.1 });  // inside panes
-      G.add(BOX, wx, 3.4, cz - mz + t / 2 + 0.06, { sx: 0.9, sy: 1.5, sz: 0.1 });
-    }
-    G.add(CYL8, cx, 4.9, -16.44, { sx: 0.8, sy: 0.12, sz: 0.8, rx: Math.PI / 2 });  // rose window
-    this._addTorch(-15.8, 2.6, -16.2);
-    this._addTorch(-12.2, 2.6, -16.2);
-    this._addPointLight(cx, 3, -15.2, 0xffb060, 22, 15);
-
-    // --- interior: runner, altar, pews, shelf, hanging lanterns ---
-    C.add(this._floorGeo(cx, cz - 0.5, 2, 5.6, 0.08, 1.2), 0, 0, 0);        // red runner
-    const ay = gh(cx, -23.75);
-    S.add(BOX, cx, ay + 0.45, -23.75, { sx: 2.6, sy: 0.9, sz: 0.8 });       // altar block
-    C.add(BOX, cx, ay + 0.94, -23.75, { sx: 2.75, sy: 0.08, sz: 0.95 });    // altar cloth
-    G.add(SPHERE, cx, ay + 1.5, -24.05, { sx: 0.2, sy: 0.24, sz: 0.2 });    // reliquary glow
-    for (const s of [-1, 1]) {
-      W.add(CYL6, cx + s * 0.95, ay + 1.16, -23.75, { sx: 0.05, sy: 0.44, sz: 0.05 });
-      this._flameAt(cx + s * 0.95, ay + 1.5, -23.75, 0.24);                 // altar candles
-    }
-    for (const s of [-1, 1]) {                                              // pews on both walls
-      const px = cx + s * 5.35;
-      for (const pz of [cz + 1.4, cz - 1.4]) {
-        const py = gh(px, pz);
-        W.add(BOX, px, py + 0.46, pz, { sx: 0.55, sy: 0.12, sz: 2.4 });     // seat
-        W.add(BOX, px - s * 0.22, py + 0.78, pz, { sx: 0.1, sy: 0.6, sz: 2.4 }); // back
-        for (const lz of [-1, 1]) {
-          W.add(BOX, px, py + 0.2, pz + lz, { sx: 0.46, sy: 0.4, sz: 0.12 });
-        }
-      }
-    }
-    const sy0 = gh(-18.4, -23.8);
-    W.add(BOX, -18.4, sy0 + 0.95, -23.8, { sx: 1.8, sy: 1.9, sz: 0.45 });   // shelf carcass
-    for (const shy of [0.7, 1.3]) W.add(BOX, -18.4, sy0 + shy, -23.62, { sx: 1.7, sy: 0.06, sz: 0.5 });
-    for (const [bx2, by2] of [[-19.0, 0.92], [-18.7, 0.92], [-18.1, 1.52], [-17.8, 1.52]]) {
-      this._bone.add(BOX, bx2, sy0 + by2, -23.7, { sx: 0.12, sy: 0.34, sz: 0.3 });  // books
-    }
-    G.add(BOX, -17.7, sy0 + 1.72, -23.7, { sx: 0.1, sy: 0.18, sz: 0.1 });   // shelf candle
-    for (const lx of [cx - 2.6, cx + 2.6]) {                                // hanging lanterns
-      I.add(CYL6, lx, 4.9, cz, { sx: 0.04, sy: 0.9, sz: 0.04 });
-      I.add(BOX, lx, 4.4, cz, { sx: 0.36, sy: 0.1, sz: 0.36 });
-      G.add(BOX, lx, 4.12, cz, { sx: 0.26, sy: 0.44, sz: 0.26 });
-    }
-    this._addPointLight(cx, 2.6, cz - 1, 0xffc070, 15, 15);
-
-    // --- collision ring: solid walls, clear gap at the doorway ---
-    const CR = 1.2, CS = 2.6, FR = 0.9, FA = 1.85;   // ring r/step, flanker r/offset
-    this._wallObstacles(cx - mx, cz - mz, cx + mx, cz - mz, CR, CS);                  // north
-    this._wallObstacles(cx - mx, cz - mz, cx - mx, cz + mz, CR, CS, true, true);      // west
-    this._wallObstacles(cx + mx, cz - mz, cx + mx, cz + mz, CR, CS, true, true);      // east
-    this._wallObstacles(cx - mx, cz + mz, cx - FA, cz + mz, CR, CS, false, true);     // south-west
-    this._wallObstacles(cx + mx, cz + mz, cx + FA, cz + mz, CR, CS, false, true);     // south-east
-    for (const s of [-1, 1]) this.obstacles.push({ x: cx + s * FA, z: cz + mz, r: FR });
-    this.obstacles.push({ x: -5.5, z: -22, r: 2.7 });                                 // bell tower
-  }
-
-  // === Hearthstone Inn (16.5,-6) — hut you can walk into ===
-  // 7x6 shell (widened from 6x5 so the interior is usable), 0.7 thick walls,
-  // 1.5x2.4 doorway on the courtyard (west) side, ceiling at y=3.7.
-  _buildInn() {
-    const S = this._stone, W = this._wood, R = this._roof, I = this._iron;
-    const G = this._glow, C = this._cloth;
-    const cx = 16.5, cz = -6;
-    const hw = 3.5, hd = 3, t = 0.7;
-    const mx = hw - t / 2, mz = hd - t / 2;
-    const wy = 1.8, wh = 4.4;             // buried 0.4, top at y=4
-    const dw = 1, dh = 2.4;               // doorway half-width, height
-
-    // --- shell ---
-    S.add(BOX, cx, wy, cz - mz, { sx: hw * 2, sy: wh, sz: t });                     // north
-    S.add(BOX, cx, wy, cz + mz, { sx: hw * 2, sy: wh, sz: t });                     // south
-    S.add(BOX, cx + mx, wy, cz, { sx: t, sy: wh, sz: hd * 2 - t * 2 });             // east
-    for (const s of [-1, 1]) {                                                      // west, split
-      S.add(BOX, cx - mx, wy, cz + s * (hd - t + dw) / 2, { sx: t, sy: wh, sz: hd - t - dw });
-    }
-    S.add(BOX, cx - mx, (dh + 4) / 2, cz, { sx: t, sy: 4 - dh, sz: dw * 2 });       // lintel
-    S.add(BOX, cx, 3.85, cz, { sx: mx * 2, sy: 0.3, sz: mz * 2 });                  // ceiling
-    W.add(this._floorGeo(cx, cz, hw * 2 - t * 2, hd * 2 - t * 2, 0.05, 1.5), 0, 0, 0);
-    for (const bz of [-1.5, 1.5]) W.add(BOX, cx, 3.55, cz + bz, { sx: 5.8, sy: 0.22, sz: 0.26 });
-    R.add(gableRoofGeo(8, 2.6, 7), cx, 4, cz);
-    S.add(BOX, 19, 5.4, -7.6, { sx: 0.9, sy: 2.8, sz: 0.9 });                       // chimney
-    // Doorway jambs + a leaf standing open inside.
-    for (const s of [-1, 1]) W.add(BOX, cx - mx, 1.2, cz + s * (dw + 0.1), { sx: t + 0.08, sy: dh, sz: 0.2 });
-    // Double doors thrown open OUTWARD — the room is too small to park them inside.
-    for (const s of [-1, 1]) {
-      W.add(BOX, cx - hw - 0.47, 1.2, cz + s * (dw + 0.17), { sx: 0.12, sy: dh, sz: dw, ry: s * -1.92 });
-    }
-
-    // --- windows, hanging sign ---
-    G.add(BOX, cx - hw - 0.06, 2, cz - 1.9, { sx: 0.12, sy: 0.9, sz: 0.9 });
-    G.add(BOX, cx - hw - 0.06, 2, cz + 1.9, { sx: 0.12, sy: 0.9, sz: 0.9 });
-    G.add(BOX, cx - mx + t / 2 + 0.05, 2, cz - 1.9, { sx: 0.1, sy: 0.8, sz: 0.8 });
-    G.add(BOX, cx - mx + t / 2 + 0.05, 2, cz + 1.9, { sx: 0.1, sy: 0.8, sz: 0.8 });
-    G.add(BOX, cx, 2, cz + hd + 0.06, { sx: 1, sy: 0.9, sz: 0.12 });
-    I.add(BOX, cx - hw - 0.45, 3.2, cz, { sx: 1, sy: 0.09, sz: 0.09 });             // sign bracket
-    for (const s of [-1, 1]) I.add(CYL6, cx - hw - 0.75 + s * 0.25, 2.95, cz, { sx: 0.03, sy: 0.42, sz: 0.03 });
-    W.add(BOX, cx - hw - 0.75, 2.55, cz, { sx: 0.08, sy: 0.66, sz: 0.9 });          // hanging sign
-    G.add(BOX, cx - hw - 0.79, 2.55, cz, { sx: 0.03, sy: 0.3, sz: 0.3 });           // painted hearth
-
-    // --- interior: hearth, table, stools, shelf, cot, barrels, lantern ---
-    S.add(BOX, 19, 0.7, -7.5, { sx: 0.7, sy: 1.4, sz: 2 });                         // hearth mass
-    S.add(BOX, 18.95, 1.55, -7.5, { sx: 0.9, sy: 0.16, sz: 2.3 });                  // mantle
-    I.add(BOX, 18.63, 0.5, -7.5, { sx: 0.06, sy: 0.85, sz: 1.15 });                 // firebox
-    this._flameAt(18.85, 0.5, -7.5, 0.7, { color: 0xff9a3a, intensity: 11, distance: 10 });
-    W.add(CYL8, 17.8, 0.92, -6.8, { sx: 0.78, sy: 0.1, sz: 0.78 });                 // table top
-    W.add(CYL6, 17.8, 0.44, -6.8, { sx: 0.14, sy: 0.88, sz: 0.14 });                // table post
-    W.add(CYL8, 17.8, 0.06, -6.8, { sx: 0.5, sy: 0.12, sz: 0.5 });                  // table foot
-    for (const [mx2, mz2] of [[17.55, -6.6], [18.05, -7.0]]) {
-      this._bone.add(CYL6, mx2, 1.06, mz2, { sx: 0.1, sy: 0.18, sz: 0.1 });         // mugs
-    }
-    for (const [sx2, sz2] of [[17.0, -6.55], [18.45, -6.05]]) {
-      W.add(CYL8, sx2, 0.27, sz2, { sx: 0.26, sy: 0.54, sz: 0.26 });                // stools
-    }
-    for (const shy of [1.15, 1.65]) W.add(BOX, 16.2, shy, -8.05, { sx: 2.2, sy: 0.09, sz: 0.4 });
-    for (const [bx2, by2] of [[15.5, 1.32], [15.8, 1.32], [16.7, 1.82], [16.95, 1.82]]) {
-      this._bone.add(CYL6, bx2, by2, -8.02, { sx: 0.08, sy: 0.26, sz: 0.08 });      // bottles
-    }
-    W.add(BOX, 15.4, 0.32, -4.1, { sx: 2, sy: 0.28, sz: 0.85 });                    // cot frame
-    C.add(BOX, 15.4, 0.52, -4.1, { sx: 1.9, sy: 0.16, sz: 0.8 });                   // blanket
-    this._bone.add(BOX, 14.6, 0.58, -4.1, { sx: 0.34, sy: 0.2, sz: 0.5 });          // pillow
-    W.add(CYL8, 14.35, 0.44, -7.85, { sx: 0.4, sy: 0.88, sz: 0.4 });                // barrel
-    I.add(CYL8, 14.35, 0.72, -7.85, { sx: 0.43, sy: 0.08, sz: 0.43 });
-    W.add(BOX, 14.4, 1.15, -7.8, { sx: 0.55, sy: 0.55, sz: 0.55, ry: 0.4 });        // crate
-    I.add(CYL6, cx, 3.3, cz, { sx: 0.04, sy: 0.5, sz: 0.04 });                      // lantern
-    I.add(BOX, cx, 3.0, cz, { sx: 0.34, sy: 0.09, sz: 0.34 });
-    G.add(BOX, cx, 2.76, cz, { sx: 0.24, sy: 0.4, sz: 0.24 });
-
-    // --- collision ring ---
-    const CR = 0.8, CS = 1.8, FR = 0.8, FA = 1.7;   // ring r/step, flanker r/offset
-    this._wallObstacles(cx - mx, cz - mz, cx + mx, cz - mz, CR, CS);                 // north
-    this._wallObstacles(cx - mx, cz + mz, cx + mx, cz + mz, CR, CS);                 // south
-    this._wallObstacles(cx + mx, cz - mz, cx + mx, cz + mz, CR, CS, true, true);     // east
-    for (const s of [-1, 1]) this.obstacles.push({ x: cx - mx, z: cz + s * FA, r: FR });
-    this.obstacles.push({ x: 17.8, z: -6.8, r: 0.7 });                              // the table
+    // === Signpost at the road fork (6,-140): Abbey / Eastvale / Watch Post ===
+    const sy = groundHeight(8, -142);
+    W.add(CYL6, 8, sy + 1.3, -142, { sx: 0.1, sy: 2.6, sz: 0.1 });
+    W.add(BOX, 8.55, sy + 2.3, -142, { sx: 1.3, sy: 0.22, sz: 0.06, ry: Math.PI / 2 + 0.5 });   // Abbey (south)
+    W.add(BOX, 7.4, sy + 2.0, -142, { sx: 1.3, sy: 0.22, sz: 0.06, ry: Math.PI / 2 - 0.6 });   // Eastvale (east)
+    W.add(BOX, 8.4, sy + 1.7, -142, { sx: 1.3, sy: 0.22, sz: 0.06, ry: -Math.PI / 2 + 0.2 });  // Watch Post (north)
+    this.obstacles.push({ x: 8, z: -142, r: 0.3 });
   }
 
   _addTorch(x, y, z) {
@@ -783,59 +640,176 @@ export class World {
     return m;
   }
 
-  // ------------------------------------------------------------ wall + gate
-  _buildWallAndGate() {
-    const S = this._stone, R = this._roof;
-
-    // Wall segments with battlements, skipping the gate opening.
-    for (let x = -170; x <= 170; x += 8) {
-      if (Math.abs(x) < 8) continue;
-      const base = groundHeight(x, WALL_Z) - 1;
-      S.add(BOX, x, base + 3.5, WALL_Z, { sx: 8.3, sy: 7, sz: 2.4 });
-      S.add(BOX, x, base + 7.2, WALL_Z, { sx: 8.3, sy: 0.9, sz: 2.9 });
-      S.add(BOX, x, base + 7.9, WALL_Z, { sx: 1.4, sy: 0.7, sz: 2.9 }); // merlon
-      this.obstacles.push({ x, z: WALL_Z, r: 4.3 });
+  // Smoke column: stacked fading sprite billboards, rising in update().
+  _addSmoke(x, y, z) {
+    if (!this._smokeTex) this._smokeTex = smokeTexture();
+    for (let i = 0; i < 5; i++) {
+      const mat = new THREE.SpriteMaterial({
+        map: this._smokeTex, transparent: true, opacity: 0.3, depthWrite: false,
+      });
+      const spr = new THREE.Sprite(mat);
+      spr.position.set(x, y, z);
+      this.group.add(spr);
+      this._smoke.push({ sprite: spr, x, y, z, phase: i / 5 });
     }
+  }
 
-    // Gatehouse: two towers + lintel arch over the opening.
-    for (const tx of [-6.5, 6.5]) {
-      const base = groundHeight(tx, WALL_Z) - 0.5;
-      S.add(CYL8, tx, base + 5.5, WALL_Z, { sx: 3, sy: 11, sz: 3 });
-      S.add(CYL8, tx, base + 11.2, WALL_Z, { sx: 3.5, sy: 0.9, sz: 3.5 });
-      R.add(CONE8, tx, base + 13, WALL_Z, { sx: 3.4, sy: 3, sz: 3.4 });
-      this.obstacles.push({ x: tx, z: WALL_Z, r: 3.4 });
+  // Campfire: stone ring + logs + flame (+ optional light) + smoke column.
+  _campfire(x, z, withLight, withSmoke) {
+    const y = groundHeight(x, z);
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2;
+      this._stone.add(SPHERE, x + Math.sin(a) * 0.55, y + 0.1, z + Math.cos(a) * 0.55, { s: 0.16 });
     }
-    S.add(BOX, 0, 7.6, WALL_Z, { sx: 8.6, sy: 2.6, sz: 2.6 });            // arch lintel
-    S.add(BOX, -3.9, 3, WALL_Z, { sx: 1.2, sy: 6, sz: 2.6 });             // jambs
-    S.add(BOX, 3.9, 3, WALL_Z, { sx: 1.2, sy: 6, sz: 2.6 });
+    this._wood.add(CYL6, x, y + 0.16, z, { sx: 0.07, sy: 0.8, sz: 0.07, rz: Math.PI / 2, ry: 0.5 });
+    this._wood.add(CYL6, x, y + 0.22, z, { sx: 0.07, sy: 0.8, sz: 0.07, rz: Math.PI / 2, ry: 2.1 });
+    this._flameAt(x, y + 0.55, z, 0.95, withLight ? { color: 0xff9a3a, intensity: 22, distance: 17 } : null);
+    if (withSmoke) this._addSmoke(x, y + 1.2, z);
+    this.obstacles.push({ x, z, r: 0.9 });
+  }
 
-    // The wooden gate itself (rises into the arch when opened).
-    this._gateGroup = new THREE.Group();
-    const gateWood = new Bucket();
-    gateWood.add(BOX, 0, 2.8, 0, { sx: 6.6, sy: 5.6, sz: 0.5 });
-    gateWood.add(BOX, 0, 2.8, 0.28, { sx: 6.6, sy: 0.4, sz: 0.06 });      // brace
-    gateWood.add(BOX, 0, 1.2, 0.28, { sx: 6.6, sy: 0.4, sz: 0.06 });
-    const gateIron = new Bucket();
-    gateIron.add(BOX, 0, 4.6, 0.3, { sx: 6.7, sy: 0.3, sz: 0.08 });
-    gateIron.add(BOX, 0, 2.0, 0.3, { sx: 6.7, sy: 0.3, sz: 0.08 });
-    const woodMat = flat(0xffffff, { map: woodTexture('#6a4a2c', '#4e3420') });
-    const gm = gateWood.build(woodMat);
-    const gi = gateIron.build(flat(0x3a3f46, { metalness: 0.6, roughness: 0.5 }));
-    this._gateGroup.add(gm, gi);
-    this._gateGroup.position.set(0, 0, WALL_Z);
-    this.group.add(this._gateGroup);
-    this._gateObstacle = { x: 0, z: WALL_Z, r: 4 };
-    this.obstacles.push(this._gateObstacle);
-    this.colliders.push(gm);
+  _tent(x, z, ry) {
+    const y = groundHeight(x, z);
+    this._cloth.add(gableRoofGeo(3, 2.2, 3.6), x, y + 0.02, z, { ry });
+    this._wood.add(CYL6, x, y + 1.05, z, { sx: 0.05, sy: 4, sz: 0.05, rz: Math.PI / 2, ry });
+    this.obstacles.push({ x, z, r: 2 });
+  }
 
-    // Braziers flanking the gate (2 of the point-light budget).
-    this._addBrazier(-5, WALL_Z + 4.5, true);
-    this._addBrazier(5, WALL_Z + 4.5, true);
+  // ------------------------------------------------------------ watch post
+  _buildWatchPost() {
+    const W = this._wood, I = this._iron;
+    const tx = -26, tz = -246; // tower; descent + NPC spots stay obstacle-clear
+    const y = groundHeight(tx, tz);
+    // 4 splayed legs
+    for (const [dx, dz] of [[-1.2, -1.2], [1.2, -1.2], [-1.2, 1.2], [1.2, 1.2]]) {
+      W.add(CYL6, tx + dx * 0.8, y + 2.5, tz + dz * 0.8, { sx: 0.14, sy: 5.4, sz: 0.14, rx: dz * 0.09, rz: -dx * 0.09 });
+    }
+    W.add(BOX, tx, y + 5.1, tz, { sx: 3.4, sy: 0.25, sz: 3.4 });            // platform
+    for (const [dx, dz, sx, sz] of [[0, -1.65, 3.4, 0.1], [0, 1.65, 3.4, 0.1], [-1.65, 0, 0.1, 3.4], [1.65, 0, 0.1, 3.4]]) {
+      W.add(BOX, tx + dx, y + 5.9, tz + dz, { sx, sy: 0.09, sz });          // rails
+      W.add(BOX, tx + dx, y + 5.5, tz + dz, { sx, sy: 0.09, sz });
+    }
+    for (const [dx, dz] of [[-1.5, -1.5], [1.5, -1.5], [-1.5, 1.5], [1.5, 1.5]]) {
+      W.add(BOX, tx + dx, y + 5.7, tz + dz, { sx: 0.1, sy: 1.2, sz: 0.1 });  // rail posts
+    }
+    this._roof.add(CONE8, tx, y + 8, tz, { sx: 2.6, sy: 1.8, sz: 2.6, ry: Math.PI / 4 }); // roof
+    for (const [dx, dz] of [[-1.5, -1.5], [1.5, -1.5], [-1.5, 1.5], [1.5, 1.5]]) {
+      W.add(BOX, tx + dx, y + 6.9, tz + dz, { sx: 0.09, sy: 1.6, sz: 0.09 }); // roof posts
+    }
+    // Ladder rails up the south side
+    W.add(BOX, tx - 0.4, y + 2.6, tz + 1.85, { sx: 0.07, sy: 5.4, sz: 0.07, rx: 0.12 });
+    W.add(BOX, tx + 0.4, y + 2.6, tz + 1.85, { sx: 0.07, sy: 5.4, sz: 0.07, rx: 0.12 });
+    for (let i = 0; i < 6; i++) {
+      W.add(BOX, tx, y + 0.6 + i * 0.85, tz + 1.75 + i * 0.05, { sx: 0.8, sy: 0.06, sz: 0.06 });
+    }
+    I.add(BOX, tx, y + 6.6, tz, { sx: 0.5, sy: 0.35, sz: 0.5 });            // beacon basket
+    this._flameAt(tx, y + 7.05, tz, 0.7);
+    this.obstacles.push({ x: tx, z: tz, r: 1.9 });
 
-    // Dawnshire banners on the gatehouse.
+    this._addBrazier(-14, -249, true); // point light at the descent entrance
     const tex = bannerTexture('#2a4a8a', '#d8c060');
-    this._addBanner(-3.2, 7.2, WALL_Z + 1.5, 0, tex);
-    this._addBanner(3.2, 7.2, WALL_Z + 1.5, 0, tex);
+    W.add(CYL6, -24, groundHeight(-24, -242) + 1.8, -242, { sx: 0.07, sy: 3.6, sz: 0.07 });
+    this._addBanner(-23.9, groundHeight(-24, -242) + 3.5, -242, 0.4, tex);
+    this.obstacles.push({ x: -24, z: -242, r: 0.3 });
+  }
+
+  // ------------------------------------------------------------------ camps
+  _buildCamps() {
+    // --- Rella's camp (0,-310), descent bottom ---
+    this._tent(7, -314, 0.5);
+    this._campfire(1, -303, true, true);
+    const tex = bannerTexture('#2a4a8a', '#d8c060');
+    this._wood.add(CYL6, 5, groundHeight(5, -306) + 1.8, -306, { sx: 0.07, sy: 3.6, sz: 0.07 });
+    this._addBanner(5.1, groundHeight(5, -306) + 3.5, -306, -0.3, tex);
+    this.obstacles.push({ x: 5, z: -306, r: 0.3 });
+    const cy1 = groundHeight(-6, -307);
+    this._wood.add(BOX, -6, cy1 + 0.4, -307, { s: 0.8 });
+    this._wood.add(BOX, -6.7, cy1 + 0.35, -306.4, { s: 0.6, ry: 0.5 });
+    this.obstacles.push({ x: -6, z: -307, r: 0.9 });
+
+    // --- Eastvale logging camp (120,-150); NPC Logger Mina at (120,-150) ---
+    this._tent(114, -145, 0.9);
+    this._tent(126, -146, -0.7);
+    this._campfire(120, -156, true, true);
+    // Log piles
+    for (const [lx, lz, ry] of [[112, -154, 0.2], [128, -155, 1.1]]) {
+      const ly = groundHeight(lx, lz);
+      for (let i = 0; i < 3; i++) {
+        this._wood.add(CYL8, lx, ly + 0.25 + (i === 2 ? 0.42 : 0), lz + (i - 1) * 0.42, {
+          sx: 0.21, sy: 4, sz: 0.21, rz: Math.PI / 2, ry,
+        });
+      }
+      this.obstacles.push({ x: lx, z: lz, r: 1.3 });
+    }
+    // Stumps
+    for (const [sx, sz] of [[116, -143], [124, -142], [120, -144]]) {
+      const gy = groundHeight(sx, sz);
+      this._wood.add(CYL8, sx, gy + 0.3, sz, { sx: 0.45, sy: 0.6, sz: 0.45 });
+      this.obstacles.push({ x: sx, z: sz, r: 0.7 });
+    }
+
+    // A permanent timber lodge turns Eastvale from a temporary work camp into
+    // a small hamlet. Its door faces west into the tents and fire circle.
+    const lodgeX = 136, lodgeZ = -151;
+    const lodgeY = groundHeight(lodgeX, lodgeZ);
+    this._wood.add(BOX, lodgeX, lodgeY + 1.7, lodgeZ, { sx: 7, sy: 3.4, sz: 5.5 });
+    this._roof.add(gableRoofGeo(8, 2.6, 6.5), lodgeX, lodgeY + 3.4, lodgeZ);
+    this._wood.add(BOX, lodgeX - 3.55, lodgeY + 1.1, lodgeZ, { sx: 0.18, sy: 2.2, sz: 1.3 });
+    this._glow.add(BOX, lodgeX - 3.58, lodgeY + 2.1, lodgeZ - 1.7, { sx: 0.08, sy: 0.9, sz: 0.9 });
+    this._glow.add(BOX, lodgeX - 3.58, lodgeY + 2.1, lodgeZ + 1.7, { sx: 0.08, sy: 0.9, sz: 0.9 });
+    this._stone.add(BOX, lodgeX + 2.2, lodgeY + 4.7, lodgeZ - 1.5, { sx: 0.9, sy: 2.6, sz: 0.9 });
+    this._addSmoke(lodgeX + 2.2, lodgeY + 6.1, lodgeZ - 1.5);
+    this.obstacles.push({ x: lodgeX, z: lodgeZ, r: 3.8 });
+
+    // --- Broken cart at the (-14,-284) turnout (visual only — the descent
+    // must stay obstacle-free within 4m of the centerline) ---
+    const kx = CART.x - 2.2, kz = CART.z - 1.5;
+    const ky = groundHeight(kx, kz);
+    this._wood.add(BOX, kx, ky + 0.7, kz, { sx: 2.6, sy: 0.5, sz: 1.5, rz: 0.28, ry: 0.4 }); // tilted body
+    this._wood.add(CYL8, kx + 1.6, ky + 0.65, kz + 0.9, { sx: 0.65, sy: 0.12, sz: 0.65, rx: Math.PI / 2, ry: 0.4 }); // wheel
+    this._wood.add(CYL8, kx - 1.8, ky + 0.2, kz - 1.2, { sx: 0.65, sy: 0.12, sz: 0.65, rz: 0.4 }); // detached wheel
+    this._wood.add(CYL6, kx + 1.9, ky + 0.35, kz - 0.6, { sx: 0.06, sy: 1.6, sz: 0.06, rz: 1.2 }); // shaft
+    this._wood.add(BOX, kx - 0.6, ky + 0.25, kz + 1.6, { s: 0.55, ry: 0.7, rz: 0.3 }); // spilled crates
+    this._wood.add(BOX, kx + 0.5, ky + 0.2, kz + 2.1, { s: 0.45, ry: 1.9 });
+  }
+
+  // ----------------------------------------------------------------- shrine
+  _buildShrine() {
+    const { x: ix, z: iz, top } = ISLET;
+    // Raised, readable stone slabs. The heightfield provides their walkable
+    // tops; these meshes make the intended route visible above the water.
+    STEPPING_STONES.forEach(([sx, sz], i) => {
+      const sy = groundHeight(sx, sz);
+      this._stone.add(CYL8, sx, sy - 0.12, sz, {
+        sx: 1.15, sy: 0.38, sz: 1.05,
+        ry: i * 0.37, rz: (i % 2 ? 1 : -1) * 0.035,
+      });
+    });
+    // 5 weathered stone pillars in a ring (no obstacles — the stepping-stone
+    // path must stay clear; pillars are visual).
+    for (let i = 0; i < 5; i++) {
+      const a = (i / 5) * Math.PI * 2 + 0.4;
+      const px = ix + Math.sin(a) * 2.5, pz = iz + Math.cos(a) * 2.5;
+      const h = rand(2.2, 3.4);
+      this._stone.add(CYL8, px, groundHeight(px, pz) + h / 2 - 0.2, pz, {
+        sx: rand(0.28, 0.4), sy: h, sz: rand(0.28, 0.4), rx: rand(-0.06, 0.06), rz: rand(-0.08, 0.08),
+      });
+    }
+    // Rubble.
+    for (let i = 0; i < 4; i++) {
+      const a = rand(0, Math.PI * 2);
+      this._stone.add(BOX, ix + Math.sin(a) * 3.2, top + 0.15, iz + Math.cos(a) * 3.2, {
+        s: rand(0.3, 0.6), ry: rand(0, 3),
+      });
+    }
+    // Floating glow crystal (bob + spin in update()).
+    const mat = new THREE.MeshStandardMaterial({
+      color: 0x332a10, emissive: 0xffd080, emissiveIntensity: 2.2, roughness: 0.4,
+    });
+    this._crystal = new THREE.Mesh(new THREE.IcosahedronGeometry(0.5, 0), mat);
+    this._crystalBaseY = top + 1.9;
+    this._crystal.position.set(ix, this._crystalBaseY, iz);
+    this.group.add(this._crystal);
   }
 
   // ----------------------------------------------------------------- burrow
@@ -843,7 +817,6 @@ export class World {
     const { x: bx, z: bz } = BURROW;
     const y = groundHeight(bx, bz);
 
-    // Dirt mound (squashed, jittered sphere).
     const moundGeo = new THREE.SphereGeometry(1, 12, 9);
     const mp = moundGeo.attributes.position;
     for (let i = 0; i < mp.count; i++) {
@@ -859,8 +832,7 @@ export class World {
     this.colliders.push(mound);
     this.obstacles.push({ x: bx, z: bz, r: 6.5 });
 
-    // Dark entrance hole facing the camp (SW, toward (105,-195)).
-    const ang = Math.atan2(-9, -11); // from mound toward whiskerfang camp
+    const ang = Math.atan2(-9, -11); // entrance faces the camp (105,-195)
     const ex = bx + Math.sin(ang) * 6.2, ez = bz + Math.cos(ang) * 6.2;
     const hole = new THREE.Mesh(
       new THREE.CircleGeometry(1.7, 12),
@@ -872,7 +844,6 @@ export class World {
     this.group.add(hole);
     this._addPointLight(ex, groundHeight(ex, ez) + 1.6, ez, 0xffa050, 14, 11);
 
-    // Scattered bones.
     for (let i = 0; i < 10; i++) {
       const a = rand(0, Math.PI * 2), d = rand(5.5, 9);
       const px = bx + Math.sin(a) * d, pz = bz + Math.cos(a) * d;
@@ -880,9 +851,8 @@ export class World {
         sx: 0.06, sy: rand(0.5, 1.1), sz: 0.06, rz: Math.PI / 2, ry: rand(0, 3),
       });
     }
-    this._bone.add(SPHERE, bx - 5, groundHeight(bx - 5, bz + 6) + 0.25, bz + 6, { sx: 0.35, sy: 0.3, sz: 0.4 }); // skull-ish
+    this._bone.add(SPHERE, bx - 5, groundHeight(bx - 5, bz + 6) + 0.25, bz + 6, { sx: 0.35, sy: 0.3, sz: 0.4 });
 
-    // Tattered rat flags on poles.
     const flagTex = bannerTexture('#5d2a1e', '#8a6a3a');
     for (const [fx, fz] of [[bx - 6, bz - 5], [bx + 4, bz - 7], [bx - 8, bz + 3]]) {
       const fy = groundHeight(fx, fz);
@@ -897,8 +867,6 @@ export class World {
     const S = this._stone, I = this._iron;
     const kx = KEEP.x, kz = KEEP.z;
 
-    // Broken perimeter walls (|dx|=13, |dz|=13 — inner r<10 stays prop-free
-    // for the Karhold Revenant spawn circle).
     const wallRun = (x0, z0, x1, z1) => {
       const len = Math.hypot(x1 - x0, z1 - z0);
       const n = Math.round(len / 3);
@@ -917,20 +885,17 @@ export class World {
     wallRun(kx - 13, kz - 13, kx - 13, kz + 13);
     wallRun(kx + 13, kz - 13, kx + 13, kz + 13);
 
-    // Collapsed tower: tilted broken cylinder + fallen chunks.
     const tx = kx + 9, tz = kz - 9;
     S.add(CYL8, tx, groundHeight(tx, tz) + 3, tz, { sx: 3.6, sy: 8, sz: 3.6, rz: 0.42 });
     S.add(CYL8, tx + 5, groundHeight(tx + 5, tz + 3) + 0.8, tz + 3, { sx: 2.8, sy: 4, sz: 2.8, rz: Math.PI / 2 - 0.2, ry: 0.7 });
     this.obstacles.push({ x: tx, z: tz, r: 4.4 }, { x: tx + 5, z: tz + 3, r: 3.2 });
 
-    // Rubble inside and around.
     for (let i = 0; i < 8; i++) {
       const a = rand(0, Math.PI * 2), d = rand(11, 16);
       const px = kx + Math.sin(a) * d, pz = kz + Math.cos(a) * d;
       S.add(BOX, px, groundHeight(px, pz) + 0.3, pz, { s: rand(0.6, 1.4), ry: rand(0, 3), rx: rand(0, 0.6) });
     }
 
-    // Scorched banners + balefire braziers (2 point lights).
     const charTex = bannerTexture('#2a1e16', '#7a3a1a');
     for (const [px, pz] of [[kx - 12, kz], [kx + 12, kz + 4], [kx, kz - 12.6]]) {
       const py = groundHeight(px, pz);
@@ -942,16 +907,56 @@ export class World {
     this._addBrazier(kx + 6, kz + 7, true);
   }
 
+  // ---------------------------------------------------- cliff parapet
+  // Low stone blocks along the OUTER (drop) edge of the descent carriageway.
+  // Visual only — no obstacles, so the descent stays walk-clear.
+  _buildParapet() {
+    const pts = [];
+    // Walk the raw descent polyline at ~3m arc steps.
+    const raw = [[-18, -240], [-20, -252], [-52, -268], [-14, -284], [-40, -300], [0, -316], [4, -322]];
+    for (let i = 0; i < raw.length - 1; i++) {
+      const [ax, az] = raw[i], [bx, bz] = raw[i + 1];
+      const len = Math.hypot(bx - ax, bz - az);
+      const n = Math.max(1, Math.round(len / 3));
+      for (let j = 0; j < n; j++) {
+        const t = j / n;
+        pts.push([ax + (bx - ax) * t, az + (bz - az) * t, Math.atan2(bx - ax, bz - az)]);
+      }
+    }
+    for (const [px, pz, ry] of pts) {
+      // Skip turnouts.
+      let dTurn = Infinity;
+      for (const tp of [[-52, -268], [-14, -284], [-40, -300]]) {
+        dTurn = Math.min(dTurn, Math.hypot(px - tp[0], pz - tp[1]));
+      }
+      if (dTurn < 8) continue;
+      // Outer side = direction of increasing plateauEdgeDist.
+      const nx = Math.cos(ry), nz = -Math.sin(ry);
+      const eOut = plateauEdgeDist(px + nx * 5, pz + nz * 5);
+      const eIn = plateauEdgeDist(px - nx * 5, pz - nz * 5);
+      const side = eOut > eIn ? 1 : -1;
+      const bx = px + nx * 4.6 * side, bz = pz + nz * 4.6 * side;
+      this._stone.add(BOX, bx, groundHeight(bx, bz) + 0.1, bz, {
+        sx: 1.1, sy: 0.8, sz: 0.55, ry: ry + rand(-0.15, 0.15),
+      });
+    }
+  }
+
   // ------------------------------------------------------------- vegetation
-  // Placement guard: keeps props off roads, creek, spawn circles, clearings.
-  _clearForProp(x, z, { path = 6, creek = 6, spawnPad = 2 } = {}) {
+  _clearForProp(x, z, { path = 6, creek = 5, spawnPad = 2, descent = 7 } = {}) {
     if (Math.abs(x) > 168) return false;
-    if (x > -27 && x < 27 && z > -29 && z < 25) return false;                 // courtyard + abbey
-    if (Math.abs(x) < 16 && z > GATE_Z - 14 && z < GATE_Z + 14) return false; // gate area
-    if (Math.hypot(x - BURROW.x, z - BURROW.z) < 10.5) return false;          // burrow mound
-    if (Math.hypot(x - KEEP.x, z - KEEP.z) < 17.5) return false;              // keep walls
+    if (x > -27 && x < 27 && z > -19 && z < 25) return false;               // courtyard
+    if (Math.hypot(x - BURROW.x, z - BURROW.z) < 10.5) return false;        // burrow mound
+    if (Math.hypot(x - KEEP.x, z - KEEP.z) < 17.5) return false;            // keep walls
+    if (Math.hypot(x - EASTVALE.x, z - EASTVALE.z) < 22) return false;      // Eastvale hamlet
+    if (Math.hypot(x - RELLA.x, z - RELLA.z) < 12) return false;            // Rella's camp
+    if (Math.hypot(x - WATCH.x, z - WATCH.z) < 9) return false;             // watch post
+    if (Math.hypot(x + 15, z + 330) < 7) return false;                      // Scout Vex
+    if (Math.hypot(x - LAKE.x, z - LAKE.z) < 31) return false;              // lake + stones
     if (pathDist(x, z) < path) return false;
-    if (creekDist(x, z) < creek) return false;
+    if (creekPInfo(x, z).d < creek) return false;
+    if (creekLInfo(x, z).d < creek) return false;
+    if (descentDist(x, z) < descent) return false;
     for (const a of SPAWN_AREAS) {
       if (Math.hypot(x - a.cx, z - a.cz) < a.radius + spawnPad) return false;
     }
@@ -979,14 +984,13 @@ export class World {
   }
 
   _scatterInstanced(geo, mat, count, opts) {
-    // opts: { zMin, zMax, place(opts)->bool, scale:[a,b], color:()->Color, ySink }
     const im = new THREE.InstancedMesh(geo, mat, count);
     const dummy = new THREE.Object3D();
     const c = new THREE.Color();
     let placed = 0, tries = 0;
     while (placed < count && tries < count * 40) {
       tries++;
-      const x = rand(-166, 166);
+      const x = rand(opts.xMin ?? -166, opts.xMax ?? 166);
       const z = rand(opts.zMin, opts.zMax);
       if (!opts.place(x, z)) continue;
       const s = rand(opts.scale[0], opts.scale[1]);
@@ -1012,19 +1016,17 @@ export class World {
   _buildVegetation() {
     const c = new THREE.Color();
 
-    // Pines (vale) — vertex-colored merged geo, per-instance brightness jitter.
-    const pineMat = flat(0xffffff, { vertexColors: true });
-    this._scatterInstanced(this._pineGeo(), pineMat, 170, {
+    // Pines (plateau top).
+    this._scatterInstanced(this._pineGeo(), flat(0xffffff, { vertexColors: true }), 170, {
       zMin: -232, zMax: -22, castShadow: true, scale: [0.75, 1.6], obstacle: 0.55,
-      place: (x, z) => this._clearForProp(x, z),
+      place: (x, z) => plateauEdgeDist(x, z) < -8 && this._clearForProp(x, z),
       color: (col) => col.setScalar(rand(0.8, 1.1)).lerp(c.set(0x9ab86a), Math.random() * 0.15),
     });
 
-    // Charred dead trees (emberwild).
-    const deadMat = flat(0xffffff, { vertexColors: true });
-    this._scatterInstanced(this._deadTreeGeo(), deadMat, 90, {
-      zMin: -545, zMax: -246, castShadow: true, scale: [0.8, 1.7], obstacle: 0.5,
-      place: (x, z) => this._clearForProp(x, z, { creek: 0 }),
+    // Charred dead trees (lowland).
+    this._scatterInstanced(this._deadTreeGeo(), flat(0xffffff, { vertexColors: true }), 90, {
+      zMin: -545, zMax: -262, castShadow: true, scale: [0.8, 1.7], obstacle: 0.5,
+      place: (x, z) => plateauEdgeDist(x, z) > 14 && this._clearForProp(x, z, { creek: 5 }),
       color: (col) => col.setScalar(rand(0.75, 1.1)),
     });
 
@@ -1039,38 +1041,54 @@ export class World {
     const rockMat = flat(0xffffff);
     this._scatterInstanced(rockGeo, rockMat, 70, {
       zMin: -232, zMax: -24, castShadow: true, scale: [0.35, 1.7], ySink: 0.15,
-      place: (x, z) => this._clearForProp(x, z, { path: 5, creek: 4.5 }),
+      place: (x, z) => plateauEdgeDist(x, z) < -8 && this._clearForProp(x, z, { path: 5, creek: 4.5 }),
       color: (col) => col.setHSL(0.08, rand(0.02, 0.08), rand(0.42, 0.6)),
       obstacle: 0.85,
     });
     this._scatterInstanced(rockGeo, rockMat, 55, {
-      zMin: -545, zMax: -246, castShadow: true, scale: [0.35, 1.9], ySink: 0.15,
-      place: (x, z) => this._clearForProp(x, z, { path: 5, creek: 0 }),
+      zMin: -545, zMax: -262, castShadow: true, scale: [0.35, 1.9], ySink: 0.15,
+      place: (x, z) => plateauEdgeDist(x, z) > 14 && this._clearForProp(x, z, { path: 5, creek: 4.5 }),
       color: (col) => col.setHSL(0.05, rand(0.02, 0.1), rand(0.25, 0.42)),
       obstacle: 0.85,
     });
+    // Rim rocks along the outer cliff band (edgeDist 2..10) — readability.
+    this._scatterInstanced(rockGeo, rockMat, 40, {
+      zMin: -400, zMax: 45, castShadow: true, scale: [0.9, 2.2], ySink: 0.3,
+      place: (x, z) => {
+        const e = plateauEdgeDist(x, z);
+        return e > 2 && e < 10 && this._clearForProp(x, z, { path: 4, creek: 4, descent: 8 });
+      },
+      color: (col) => col.setHSL(0.07, rand(0.03, 0.09), rand(0.3, 0.48)),
+      obstacle: 0.7,
+    });
 
-    // Grass tufts: crossed planes, thousands, one draw call per zone.
+    // Grass tufts: crossed planes, one draw call per zone.
     const tuft = mergeGeometries([
       new THREE.PlaneGeometry(0.7, 0.55).translate(0, 0.26, 0),
       new THREE.PlaneGeometry(0.7, 0.55).translate(0, 0.26, 0).rotateY(Math.PI / 2),
     ], false);
     const grassMat = new THREE.MeshLambertMaterial({ color: 0xffffff, side: THREE.DoubleSide });
     this._scatterInstanced(tuft, grassMat, 3400, {
-      zMin: -234, zMax: -16, scale: [0.7, 1.5],
+      zMin: -236, zMax: 40, scale: [0.7, 1.5],
       place: (x, z) =>
-        !(x > -25 && x < 25 && z > -27 && z < 23) &&
-        pathDist(x, z) > 3.5 && creekDist(x, z) > 4 &&
+        plateauEdgeDist(x, z) < -5 &&
+        !(x > -25 && x < 25 && z > -17 && z < 23) &&
+        pathDist(x, z) > 3.5 && creekPInfo(x, z).d > 4 &&
+        Math.hypot(x - LAKE.x, z - LAKE.z) > 29 &&
         Math.hypot(x - BURROW.x, z - BURROW.z) > 8,
       color: (col) => col.setHSL(0.26 + Math.random() * 0.05, 0.5, 0.26 + Math.random() * 0.14),
     });
     this._scatterInstanced(tuft, grassMat, 700, {
-      zMin: -545, zMax: -246, scale: [0.6, 1.2],
-      place: (x, z) => pathDist(x, z) > 3.5 && Math.hypot(x - KEEP.x, z - KEEP.z) > 15,
+      zMin: -545, zMax: -262, scale: [0.6, 1.2],
+      place: (x, z) =>
+        plateauEdgeDist(x, z) > 14 &&
+        emberRoadDist(x, z) > 3.5 && descentDist(x, z) > 8 &&
+        creekLInfo(x, z).d > 4 &&
+        Math.hypot(x - KEEP.x, z - KEEP.z) > 15,
       color: (col) => col.setHSL(0.07 + Math.random() * 0.04, 0.25, 0.2 + Math.random() * 0.1),
     });
 
-    // Flowers (vale + the two courtyard beds).
+    // Flowers (plateau + the two courtyard beds).
     const flowerGeo = mergeGeometries([
       new THREE.PlaneGeometry(0.3, 0.34).translate(0, 0.3, 0),
       new THREE.PlaneGeometry(0.3, 0.34).translate(0, 0.3, 0).rotateY(Math.PI / 2),
@@ -1078,14 +1096,15 @@ export class World {
     const flowerMat = new THREE.MeshLambertMaterial({ color: 0xffffff, side: THREE.DoubleSide });
     const flowerHues = [0.0, 0.12, 0.65, 0.8, 0.55];
     this._scatterInstanced(flowerGeo, flowerMat, 280, {
-      zMin: -230, zMax: -18, scale: [0.7, 1.3],
+      zMin: -230, zMax: 30, scale: [0.7, 1.3],
       place: (x, z) =>
-        !(x > -25 && x < 25 && z > -27 && z < 23) &&
-        pathDist(x, z) > 4 && creekDist(x, z) > 4.5,
+        plateauEdgeDist(x, z) < -6 &&
+        !(x > -25 && x < 25 && z > -17 && z < 23) &&
+        pathDist(x, z) > 4 && creekPInfo(x, z).d > 4.5 &&
+        Math.hypot(x - LAKE.x, z - LAKE.z) > 29,
       color: (col) => col.setHSL(flowerHues[(Math.random() * flowerHues.length) | 0], 0.75, 0.6),
     });
-    // Dense flowers in the beds (scattered anywhere, then repositioned below).
-    const bedIm = this._scatterInstanced(flowerGeo, flowerMat, 104, {
+    const bedIm = this._scatterInstanced(flowerGeo, flowerMat, 60, {
       zMin: 0, zMax: 0, scale: [0.6, 1.1],
       place: () => true,
       color: (col) => col.setHSL(flowerHues[(Math.random() * flowerHues.length) | 0], 0.8, 0.62),
@@ -1094,9 +1113,7 @@ export class World {
     const dummy = new THREE.Object3D();
     for (let i = 0; i < bedIm.count; i++) {
       const bed = beds[i % beds.length];
-      const x = bed.x + rand(-1, 1) * (bed.rx || 1.8);
-      const z = bed.z + rand(-1, 1) * (bed.rz || 0.6);
-      dummy.position.set(x, bed.y || 0.28, z);
+      dummy.position.set(bed.x + rand(-1.8, 1.8), bed.y, bed.z + rand(-0.6, 0.6));
       dummy.rotation.set(0, rand(0, Math.PI * 2), 0);
       dummy.scale.setScalar(rand(0.6, 1.1));
       dummy.updateMatrix();
@@ -1108,24 +1125,20 @@ export class World {
 
   // -------------------------------------------------------------- mountains
   _buildMountains() {
-    // Far-ground skirt: hides the terrain edge and the mountain bases.
-    const skirt = new THREE.Mesh(
-      new THREE.CircleGeometry(900, 40),
-      flat(0x6f7a5a),
-    );
+    const skirt = new THREE.Mesh(new THREE.CircleGeometry(900, 40), flat(0x6f7a5a));
     skirt.rotation.x = -Math.PI / 2;
-    skirt.position.set(0, -1.6, -267);
+    skirt.position.set(0, -1.6, -250);
     this.group.add(skirt);
 
     const parts = [];
-    const center = { x: 0, z: -267 };
+    const center = { x: 0, z: -250 };
     for (let i = 0; i < 30; i++) {
       const a = (i / 30) * Math.PI * 2 + rand(-0.06, 0.06);
       const d = rand(350, 430);
       const x = center.x + Math.sin(a) * d;
       const z = center.z + Math.cos(a) * d;
       const h = rand(55, 115), r = rand(35, 70);
-      const ember = z < GATE_Z;
+      const ember = plateauEdgeDist(x, z) > 0;
       const g = withColor(
         new THREE.ConeGeometry(r, h, 7).translate(0, h / 2 - 14, 0),
         ember ? 0x554a44 : 0x6a7a88,
@@ -1134,14 +1147,12 @@ export class World {
       g.translate(x, 0, z);
       parts.push(g);
     }
-    const mat = flat(0xffffff, { vertexColors: true });
-    const mesh = new THREE.Mesh(mergeGeometries(parts, false), mat);
+    const mesh = new THREE.Mesh(mergeGeometries(parts, false), flat(0xffffff, { vertexColors: true }));
     this.group.add(mesh);
   }
 
   // -------------------------------------------------------------- ember fx
   _buildEmberFx() {
-    // Ember-glowing cracks: instanced emissive patches, pulsed in update().
     this._emberMat = new THREE.MeshStandardMaterial({
       color: 0x1a0d06, emissive: 0xff6a1a, emissiveIntensity: 1.6, roughness: 1,
     });
@@ -1152,8 +1163,9 @@ export class World {
     let placed = 0, tries = 0;
     while (placed < count && tries < 800) {
       tries++;
-      const x = rand(-160, 160), z = rand(-540, -248);
-      if (pathDist(x, z) < 4) continue;
+      const x = rand(-160, 160), z = rand(-540, -262);
+      if (plateauEdgeDist(x, z) < 8) continue;
+      if (emberRoadDist(x, z) < 4 || descentDist(x, z) < 9) continue;
       dummy.position.set(x, groundHeight(x, z) + 0.06, z);
       dummy.rotation.set(-Math.PI / 2, 0, rand(0, Math.PI * 2));
       dummy.scale.setScalar(rand(0.6, 1.8));
@@ -1166,12 +1178,12 @@ export class World {
     im.computeBoundingSphere();
     this.group.add(im);
 
-    // Drifting ash motes over the Emberwild.
+    // Drifting ash motes over the lowland.
     const N = 240;
     this._ashBase = new Float32Array(N * 3);
     const pos = new Float32Array(N * 3);
     for (let i = 0; i < N; i++) {
-      this._ashBase.set([rand(-170, 170), rand(0.5, 24), rand(-555, -245)], i * 3);
+      this._ashBase.set([rand(-170, 170), rand(0.5, 24), rand(-555, -262)], i * 3);
     }
     pos.set(this._ashBase);
     const geo = new THREE.BufferGeometry();
@@ -1183,42 +1195,26 @@ export class World {
     this.group.add(this._ash);
   }
 
-  // ------------------------------------------------------ merged material
-  // buckets -> one mesh per material for the whole world.
+  // -------------------------------------- merged buckets -> one mesh each
   _finalizeBuckets() {
     const add = (mesh, collide = false) => {
       if (!mesh) return;
       this.group.add(mesh);
       if (collide) this.colliders.push(mesh);
     };
-    // Repeat wrapping so the terrain-following interior floors can tile their
-    // UVs; every other geometry in these buckets stays inside 0..1 either way.
-    const stoneTex = stoneTexture(), woodTex = woodTexture();
-    stoneTex.wrapS = stoneTex.wrapT = THREE.RepeatWrapping;
-    woodTex.wrapS = woodTex.wrapT = THREE.RepeatWrapping;
-    add(this._stone.build(flat(0xffffff, { map: stoneTex })), true);
-    add(this._wood.build(flat(0xffffff, { map: woodTex })));
+    add(this._stone.build(flat(0xffffff, { map: stoneTexture() })), true);
+    add(this._wood.build(flat(0xffffff, { map: woodTexture() })));
     add(this._roof.build(flat(0xffffff, { map: roofTexture() })), true);
     add(this._iron.build(flat(0x3a3f46, { metalness: 0.55, roughness: 0.55 })));
     add(this._cloth.build(new THREE.MeshToonMaterial({ map: stripedTexture(), side: THREE.DoubleSide })));
     add(this._glow.build(new THREE.MeshStandardMaterial({
-      // 1.1: warm and readable indoors without blowing out to white — the
-      // interior lanterns sit much closer to the camera than the lamp posts.
-      color: 0x201510, emissive: 0xffa040, emissiveIntensity: 1.1,
+      color: 0x201510, emissive: 0xffa040, emissiveIntensity: 1.8,
     })), false);
     add(this._bone.build(toon(0xd8d0c0)));
     add(this._dirt.build(flat(0x4a3826)));
   }
 
   // ------------------------------------------------------------- public API
-  setGateOpen(open) {
-    this.gate.open = open;
-  }
-
-  isGateClosed() {
-    return this._gateT < 0.7;
-  }
-
   groundHeight(x, z) {
     return groundHeight(x, z);
   }
@@ -1226,37 +1222,70 @@ export class World {
   zoneAt(pos) {
     const { x, z } = pos;
     if (x >= -22 && x <= 22 && z >= -14 && z <= 20) return 'town';
-    return z > -240 ? 'vale' : 'emberwild';
+    if (descentDist(x, z) < 8) return 'descent';
+    if (plateauEdgeDist(x, z) < 0) return 'vale';
+    return 'emberwild';
   }
 
-  // Texel-snapped follow shadow camera; also tracks the player zone for the
-  // fog/sky blend and keeps the sky dome wrapped around the camera.
+  // TRUE if the swept segment crosses the plateau boundary in EITHER
+  // direction AND the crossing point is outside the descent portal
+  // (descentDist >= 5). Signed-distance intersections deliberately have no
+  // hysteresis gap: ordinary sub-metre movement must not leak through the rim.
+  crossesCliff(fx, fz, tx, tz) {
+    const N = 12;
+    let px = fx, pz = fz, pd = plateauEdgeDist(fx, fz);
+    for (let i = 1; i <= N; i++) {
+      const t = i / N;
+      const x = fx + (tx - fx) * t, z = fz + (tz - fz) * t;
+      const d = plateauEdgeDist(x, z);
+      const crosses = (pd <= 0 && d > 0) || (pd >= 0 && d < 0);
+      if (crosses) {
+        const denom = pd - d;
+        const f = Math.abs(denom) > 1e-8 ? pd / denom : 0;
+        const cx = px + (x - px) * f, cz = pz + (z - pz) * f;
+        if (descentDist(cx, cz) >= 5) return true;
+      }
+      px = x; pz = z; pd = d;
+    }
+    return false;
+  }
+
+  // Swimming is not implemented yet. The shallow outer shelf is wadeable,
+  // while the deep lake is blocked except for the islet and its stone route.
+  isDeepWater(x, z, radius = 0) {
+    if (Math.hypot(x - LAKE.x, z - LAKE.z) >= 20 + radius) return false;
+    if (Math.hypot(x - ISLET.x, z - ISLET.z) <= ISLET.r + 1.4 + radius) return false;
+    for (const [sx, sz] of STEPPING_STONES) {
+      if (Math.hypot(x - sx, z - sz) <= 1.35 + radius) return false;
+    }
+    return true;
+  }
+
+  blocksTerrainStep(fx, fz, tx, tz, radius = 0) {
+    return this.crossesCliff(fx, fz, tx, tz) || this.isDeepWater(tx, tz, radius);
+  }
+
+  // Texel-snapped follow shadow camera; tracks the player position for the
+  // fog/sky zone blend and keeps the sky dome wrapped around the camera.
   setShadowTarget(pos) {
+    this._targetX = pos.x;
     this._targetZ = pos.z;
     const t = this._shadowTexel;
     const x = Math.round(pos.x / t) * t;
     const z = Math.round(pos.z / t) * t;
-    this._sun.position.set(x + this._sunOffset.x, this._sunOffset.y, z + this._sunOffset.z);
-    this._sun.target.position.set(x, 0, z);
+    const y = groundHeight(x, z);
+    this._sun.position.set(x + this._sunOffset.x, y + this._sunOffset.y, z + this._sunOffset.z);
+    this._sun.target.position.set(x, y, z);
     this._sun.target.updateMatrixWorld();
     this._sky.position.set(x, 0, z);
   }
 
   update(dt, t) {
-    // Gate: rises into the gatehouse arch over ~2s.
-    const target = this.gate.open ? 1 : 0;
-    if (this._gateT !== target) {
-      const dir = Math.sign(target - this._gateT);
-      this._gateT = Math.min(1, Math.max(0, this._gateT + (dir * dt) / 2));
-      const e = this._gateT * this._gateT * (3 - 2 * this._gateT);
-      this._gateGroup.position.y = e * 4.7;
-      this._gateObstacle.r = this._gateT > 0.7 ? 0 : 4;
-    }
-
-    // Creek ripple: scroll the painted streaks along the flow.
+    // Creek/lake ripple + waterfall flow.
     this._waterTex.offset.y = -t * 0.22;
+    this._fallsTex.offset.y = -t * 0.9;
 
-    // Torch / brazier flicker.
+    // Torch / campfire flicker.
     if (this._flameMat) {
       this._flameMat.emissiveIntensity = 2.2 + Math.sin(t * 11.3) * 0.25 + Math.sin(t * 23.7) * 0.15;
     }
@@ -1280,6 +1309,25 @@ export class World {
       this._emberMat.emissiveIntensity = 1.5 + Math.sin(t * 2.1) * 0.5 + Math.sin(t * 5.7) * 0.2;
     }
 
+    // Shrine crystal: gentle bob + spin.
+    if (this._crystal) {
+      this._crystal.position.y = this._crystalBaseY + Math.sin(t * 1.2) * 0.25;
+      this._crystal.rotation.y = t * 0.8;
+    }
+
+    // Campfire smoke columns: rise, spread, fade, wrap.
+    for (const sm of this._smoke) {
+      const frac = (t * 0.18 + sm.phase) % 1;
+      sm.sprite.position.set(
+        sm.x + Math.sin(t * 0.7 + sm.phase * 9) * (0.3 + frac),
+        sm.y + frac * 6,
+        sm.z + Math.cos(t * 0.5 + sm.phase * 7) * (0.2 + frac * 0.6),
+      );
+      const sc = 0.9 + frac * 2.4;
+      sm.sprite.scale.set(sc, sc, 1);
+      sm.sprite.material.opacity = 0.32 * (1 - frac);
+    }
+
     // Ash motes drift down and sideways; wrap to the top.
     if (this._ash) {
       const pos = this._ash.geometry.attributes.position;
@@ -1296,8 +1344,8 @@ export class World {
       pos.needsUpdate = true;
     }
 
-    // Zone atmosphere blend (vale <-> emberwild) from the shadow-target z.
-    const zoneTarget = this._targetZ < GATE_Z - 2 ? 1 : 0;
+    // Zone atmosphere blend (plateau <-> lowland) from the shadow target.
+    const zoneTarget = plateauEdgeDist(this._targetX, this._targetZ) > 4 ? 1 : 0;
     this._zoneBlend += (zoneTarget - this._zoneBlend) * Math.min(1, dt * 0.9);
     const b = this._zoneBlend;
     if (b > 0.001 || zoneTarget === 0) {

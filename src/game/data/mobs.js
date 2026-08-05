@@ -12,7 +12,6 @@ export const MOBS = {
     aggressive: false, neutral: true, family: 'youngwolf', xp: true, model: 'wolf', tint: 0x9a8a76, scale: 0.85,
     lootTable: [
       { item: 'wolfFur', chance: 0.6 },
-      { item: 'wolfPelt', chance: 0.5 },
     ],
   },
   valeWolf: {
@@ -50,6 +49,17 @@ export const MOBS = {
       { item: 'whiskerfangBlade', chance: 0.5 },
       { item: 'whiskerfangCap', chance: 0.5 },
       { item: 'ratTail', chance: 1.0, count: 3 },
+    ],
+  },
+  // The Descent (plateau switchbacks)
+  cragpawLookout: {
+    id: 'cragpawLookout', name: 'Cragpaw Lookout', level: 6, hp: 170, dmg: [10, 15],
+    // Small 7m aggro + pair-sized family cells: pulls on the narrow descent
+    // stay single or double by design (tutorial-encounter tuning).
+    aggressive: true, aggroRange: 7, family: 'cragpaw', model: 'gnawrat', tint: 0x5a5f6a, scale: 1.15,
+    lootTable: [
+      { item: 'chippedFang', chance: 0.5 },
+      { item: 'burntEmber', chance: 0.3 },
     ],
   },
   // Emberwild (outer zone)
@@ -94,7 +104,7 @@ export const MOBS = {
 // zone: 'vale' (starting) or 'emberwild'
 export const SPAWN_AREAS = [
   { mob: 'youngWolf', zone: 'vale', cx: 0, cz: -70, radius: 25, count: 8, respawn: 20 },
-  { mob: 'youngWolf', zone: 'vale', cx: 55, cz: -50, radius: 20, count: 5, respawn: 20 },
+  { mob: 'youngWolf', zone: 'vale', cx: 105, cz: -65, radius: 18, count: 5, respawn: 20 },
   { mob: 'valeWolf', zone: 'vale', cx: -55, cz: -90, radius: 28, count: 8, respawn: 25 },
   { mob: 'valeWolf', zone: 'vale', cx: 20, cz: -130, radius: 25, count: 6, respawn: 25 },
   { mob: 'gnawratScavenger', zone: 'vale', cx: 80, cz: -120, radius: 22, count: 6, respawn: 25 },
@@ -102,9 +112,12 @@ export const SPAWN_AREAS = [
   { mob: 'gnawratForager', zone: 'vale', cx: 100, cz: -175, radius: 18, count: 5, respawn: 30 },
   { mob: 'whiskerfang', zone: 'vale', cx: 105, cz: -195, radius: 6, count: 1, respawn: 120 },
   // Emberwild
-  { mob: 'emberBoar', zone: 'emberwild', cx: -30, cz: -320, radius: 35, count: 8, respawn: 30 },
+  { mob: 'emberBoar', zone: 'emberwild', cx: -40, cz: -340, radius: 30, count: 8, respawn: 30 },
   { mob: 'charredGnoll', zone: 'emberwild', cx: 60, cz: -360, radius: 30, count: 8, respawn: 30 },
   { mob: 'ashSpider', zone: 'emberwild', cx: -80, cz: -400, radius: 30, count: 7, respawn: 30 },
   { mob: 'charredGnoll', zone: 'emberwild', cx: 10, cz: -430, radius: 30, count: 7, respawn: 30 },
   { mob: 'karholdRevenant', zone: 'emberwild', cx: 0, cz: -480, radius: 10, count: 1, respawn: 300 },
+  // The Descent — fixed pairs, 10-12m apart, near the switchback turnouts.
+  { mob: 'cragpawLookout', zone: 'descent', cx: -14, cz: -286, radius: 4, count: 2, respawn: 40 },
+  { mob: 'cragpawLookout', zone: 'descent', cx: -38, cz: -299, radius: 4, count: 2, respawn: 40 },
 ];

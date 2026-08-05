@@ -4,6 +4,9 @@
 
 import { create } from 'zustand';
 
+let nextUiMessageId = 1;
+const uiMessageId = () => `${Date.now()}-${nextUiMessageId++}`;
+
 export const useStore = create((set, get) => ({
   // ---- meta ----
   phase: 'character-select', // 'character-select' | 'playing'
@@ -51,9 +54,9 @@ export const useStore = create((set, get) => ({
   // ---- actions ----
   set: (partial) => set(partial),
   patchPlayer: (patch) => set({ player: { ...get().player, ...patch } }),
-  addChat: (msg) => set({ chat: [...get().chat.slice(-80), { id: Date.now() + Math.random(), ts: Date.now(), ...msg }] }),
+  addChat: (msg) => set({ chat: [...get().chat.slice(-80), { ...msg, id: uiMessageId(), ts: Date.now() }] }),
   toast: (text, kind = 'info') => {
-    const id = Date.now() + Math.random();
+    const id = uiMessageId();
     set({ toasts: [...get().toasts, { id, text, kind }] });
     setTimeout(() => set({ toasts: get().toasts.filter((t) => t.id !== id) }), 4000);
   },

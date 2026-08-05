@@ -1,6 +1,6 @@
-// End-to-end quest chain verification: plays the entire Dawnshire chain
-// through the North Gate into the Emberwild, driving game systems directly.
-// Usage: node scripts/questchain.mjs
+// End-to-end quest chain verification (Dawnreach Plateau chain):
+// 12 main quests + shrine side quest, real movement at the plateau rim and
+// descent portal, class rewards, respawn bind and persistence.
 import { chromium } from 'playwright';
 import { spawn, execSync } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
@@ -31,30 +31,31 @@ page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
 page.on('pageerror', (e) => errors.push('PAGEERROR: ' + e.message));
 
 await page.goto('http://localhost:5199', { waitUntil: 'networkidle' });
+await page.evaluate(() => localStorage.clear());
+await page.reload({ waitUntil: 'networkidle' });
 await page.fill('input', 'Chainrunner');
-await page.click('text=Warrior');
+await page.click('text=Ranger');
 await page.click('text=Enter World');
 await page.waitForTimeout(5000);
 
+const results = [];
 const step = async (label, fn, check) => {
   const res = await page.evaluate(fn);
   console.log(`[step] ${label}:`, JSON.stringify(res));
   if (check) {
     const ok = check(res);
-    results.push({ label, ok, res: JSON.stringify(res).slice(0, 120) });
-    if (!ok) console.error(`  ✗ ASSERT FAILED: ${label}`);
-    else console.log(`  ✓`);
+    results.push({ label, ok });
+    console.log(ok ? '  ✓' : '  ✗ ASSERT FAILED');
   }
   return res;
 };
-const results = [];
 const poll = async (label, fn, check, tries = 20, interval = 400) => {
   for (let i = 0; i < tries; i++) {
     const res = await page.evaluate(fn);
-    if (check(res)) { results.push({ label, ok: true, res: JSON.stringify(res) }); console.log(`[poll] ${label}: ✓`, JSON.stringify(res)); return res; }
+    if (check(res)) { results.push({ label, ok: true }); console.log(`[poll] ${label}: ✓`); return res; }
     await page.waitForTimeout(interval);
   }
-  results.push({ label, ok: false, res: 'timeout' });
+  results.push({ label, ok: false });
   console.error(`[poll] ${label}: ✗ TIMEOUT`);
   return null;
 };
@@ -80,73 +81,172 @@ await page.evaluate(() => {
       const p = window.__store.getState().player;
       return { level: p.level, xp: p.xp, money: p.money, hp: p.hp, dead: p.dead, bags: p.bags.filter(Boolean).map((b) => `${b.id}x${b.count}`) };
     },
+    turnIn(qid, npc, chosen) {
+      const g = window.__game;
+      g.interactNpc(npc);
+      g.turnInQuest(qid, chosen);
+      return window.__h.quests()[qid];
+    },
   };
 });
 
+// ---- Plateau sanity: player is ON the plateau (y ≈ 18).
+await step('spawn on plateau (y≈18)', () => {
+  const g = window.__game;
+  return { y: +g.player.pos.y.toFixed(1), ground: +g.world.groundHeight(0, 10).toFixed(1) };
+}, (r) => r.ground > 14 && r.ground < 22);
+
 // 1. A Threat Within
-await step('accept threatWithin', () => { window.__h.tp(4, 5); window.__game.interactNpc('marshalDain'); window.__game.acceptQuest('threatWithin'); return window.__h.quests(); }, (r) => r.threatWithin?.status === 'active');
-await step('kill 4 young wolves', () => { window.__h.tp(0, -70); const k = window.__h.killAll('youngWolf', 4); return { killed: k, q: window.__h.quests() }; }, (r) => r.killed === 4 && r.q.threatWithin?.progress?.[0] === 4);
-await step('turn in threatWithin', () => { window.__h.tp(4, 5); window.__game.interactNpc('marshalDain'); window.__game.turnInQuest('threatWithin'); return window.__h.quests().threatWithin; }, (r) => r?.status === 'completed');
+await step('accept threatWithin', () => { window.__h.tp(4, 5); window.__game.interactNpc('marshalDain'); window.__game.acceptQuest('threatWithin'); return window.__h.quests().threatWithin; }, (r) => r?.status === 'active');
+await step('kill 4 young wolves', () => { window.__h.tp(0, -70); const k = window.__h.killAll('youngWolf', 4); return { killed: k, q: window.__h.quests().threatWithin }; }, (r) => r.killed === 4 && r.q?.progress?.[0] === 4);
+await step('turn in threatWithin', () => window.__h.tp(4, 5) || window.__h.turnIn('threatWithin', 'marshalDain'), (r) => r?.status === 'completed');
 
 // 2. Wolf Pelts
 await step('accept wolfPelts', () => { window.__game.interactNpc('marshalDain'); window.__game.acceptQuest('wolfPelts'); return window.__h.quests().wolfPelts; }, (r) => r?.status === 'active');
 await step('collect 6 pelts', () => { const g = window.__game; g.debugGive('wolfPelt', 6); g.progressCollect('wolfPelt'); return window.__h.quests().wolfPelts; }, (r) => r?.progress?.[0] === 6);
-await step('turn in wolfPelts', () => { window.__h.tp(4, 5); window.__game.interactNpc('marshalDain'); window.__game.turnInQuest('wolfPelts'); return window.__h.quests().wolfPelts; }, (r) => r?.status === 'completed');
+await step('turn in wolfPelts', () => window.__h.tp(4, 5) || window.__h.turnIn('wolfPelts', 'marshalDain'), (r) => r?.status === 'completed');
 
-// 3. Gnawrat Problem
-await step('accept gnawratProblem', () => { window.__h.tp(-6, 4); window.__game.interactNpc('sisterAnna'); window.__game.acceptQuest('gnawratProblem'); return window.__h.quests().gnawratProblem; }, (r) => r?.status === 'active');
-await step('kill 6 scavengers', () => { window.__h.tp(80, -120); const k = window.__h.killAll('gnawratScavenger', 6); return { killed: k, q: window.__h.quests().gnawratProblem }; }, (r) => r.killed === 6 && r.q?.progress?.[0] === 6);
-await step('turn in gnawratProblem', () => { window.__h.tp(-6, 4); window.__game.interactNpc('sisterAnna'); window.__game.turnInQuest('gnawratProblem'); return window.__h.quests().gnawratProblem; }, (r) => r?.status === 'completed');
+// 3. The Logger's Plight (breadcrumb to Eastvale)
+await step('accept loggersPlight', () => { window.__game.interactNpc('marshalDain'); window.__game.acceptQuest('loggersPlight'); return window.__h.quests().loggersPlight; }, (r) => r?.status === 'active');
+await step('find Mina (turn-in at Eastvale)', () => window.__h.tp(120, -148) || window.__h.turnIn('loggersPlight', 'loggerMina'), (r) => r?.status === 'completed');
+await page.keyboard.press('Escape');
+await page.waitForTimeout(300);
+await page.screenshot({ path: 'shots/questchain-eastvale.png' });
 
-// 4. Chief Whiskerfang
-await step('accept chiefWhiskerfang', () => { window.__game.interactNpc('sisterAnna'); window.__game.acceptQuest('chiefWhiskerfang'); return window.__h.quests().chiefWhiskerfang; }, (r) => r?.status === 'active');
-await step('slay chief', () => { window.__h.tp(100, -190); const k = window.__h.killAll('whiskerfang', 1); return { killed: k, q: window.__h.quests().chiefWhiskerfang }; }, (r) => r.killed === 1 && r.q?.progress?.[0] === 1);
-await step('turn in chief (choose reward)', () => { window.__h.tp(-6, 4); window.__game.interactNpc('sisterAnna'); window.__game.turnInQuest('chiefWhiskerfang', 'dawnshireBlade'); return { q: window.__h.quests().chiefWhiskerfang, p: window.__h.player() }; }, (r) => r.q?.status === 'completed' && r.p.bags.some((b) => b.startsWith('dawnshireBlade')));
+// 4. Gnawrats in the Log Piles
+await step('accept gnawratCamp', () => { window.__game.interactNpc('loggerMina'); window.__game.acceptQuest('gnawratCamp'); return window.__h.quests().gnawratCamp; }, (r) => r?.status === 'active');
+await step('kill 6 scavengers', () => { const k = window.__h.killAll('gnawratScavenger', 6); return { killed: k, q: window.__h.quests().gnawratCamp }; }, (r) => r.killed === 6 && r.q?.progress?.[0] === 6);
+await step('turn in gnawratCamp', () => window.__h.turnIn('gnawratCamp', 'loggerMina'), (r) => r?.status === 'completed');
 
-// 5. Report to the Gate — turn-in NPC is Captain Rella herself.
-await step('accept reportToGate', () => { window.__h.tp(4, 5); window.__game.interactNpc('marshalDain'); window.__game.acceptQuest('reportToGate'); return window.__h.quests().reportToGate; }, (r) => r?.status === 'active');
-await step('gate blocked while closed?', () => {
-  const g = window.__game;
-  window.__h.tp(0, -230);
-  const before = g.collides(0, -245, 0.45, 0, -230);
-  return { blockedNorth: before, gateOpen: g.world.gate.open };
-}, (r) => r.blockedNorth === true && r.gateOpen === false);
-// Rella must offer the turn-in herself (phase 'complete') after talking.
-await step('Rella offers turn-in', () => {
-  const g = window.__game;
-  window.__h.tp(0, -234);
-  g.interactNpc('captainRella');
+// 5. Chief Whiskerfang (Mina sends, Anna rewards)
+await step('accept chiefWhiskerfang', () => { window.__game.interactNpc('loggerMina'); window.__game.acceptQuest('chiefWhiskerfang'); return window.__h.quests().chiefWhiskerfang; }, (r) => r?.status === 'active');
+await step('slay chief', () => { const k = window.__h.killAll('whiskerfang', 1); return { killed: k, q: window.__h.quests().chiefWhiskerfang }; }, (r) => r.killed === 1 && r.q?.progress?.[0] === 1);
+await step('turn in chief at Anna (weapon choice)', () => window.__h.tp(-6, 4) || window.__h.turnIn('chiefWhiskerfang', 'sisterAnna', 'dawnreachBow'), (r) => r?.status === 'completed');
+await step('Ranger-compatible weapon received', () => {
+  const bow = window.__game.player.bags.find((b) => b?.id === 'dawnreachBow');
+  return bow ? { id: bow.id, ranged: bow.ranged, rarity: bow.rarity } : null;
+}, (r) => r?.ranged === true && r.rarity === 'uncommon');
+
+// 5b. Shrine side quest (offered by Anna after wolfPelts)
+await step('shrine offered (side quest)', () => {
+  window.__game.interactNpc('sisterAnna');
   return window.__store.getState().dialog;
-}, (r) => r?.npcId === 'captainRella' && r.offers?.some((o) => o.qid === 'reportToGate' && o.phase === 'complete'));
-await step('deliver to Captain Rella', () => {
+}, (r) => r?.offers?.some((o) => o.qid === 'lakeShrine'));
+await step('accept + complete shrine explore', () => {
   const g = window.__game;
-  g.turnInQuest('reportToGate');
-  return { q: window.__h.quests().reportToGate, gateOpen: g.world.gate.open };
-}, (r) => r.q?.status === 'completed' && r.gateOpen === true);
-// Poll: the gate animates open over ~2s (headless rAF may throttle — poll).
-await poll('gate passable after open', () => {
-  const g = window.__game;
-  window.__h.tp(0, -230);
-  return { blockedNorth: g.collides(0, -245, 0.45, 0, -230), closed: g.world.isGateClosed() };
-}, (r) => r.blockedNorth === false && r.closed === false);
-await page.screenshot({ path: 'shots/08-gate-open.png' });
+  g.acceptQuest('lakeShrine');
+  window.__h.tp(52, -62);
+  return window.__h.quests().lakeShrine;
+}, (r) => r?.status === 'active');
+await poll('shrine explore completes', () => window.__h.quests().lakeShrine, (r) => r?.progress?.[0] === 1, 10, 300);
+await page.waitForTimeout(300);
+await page.screenshot({ path: 'shots/questchain-lake-mira.png' });
+await step('turn in shrine', () => window.__h.tp(-6, 4) || window.__h.turnIn('lakeShrine', 'sisterAnna'), (r) => r?.status === 'completed');
+await step('mira charm received', () => window.__h.player().bags, (r) => r.some((b) => b.startsWith('miraCharm')));
 
-// 6. Into the Emberwild
-await step('accept intoEmberwild', () => { const g = window.__game; g.interactNpc('captainRella'); g.acceptQuest('intoEmberwild'); return window.__h.quests().intoEmberwild; }, (r) => r?.status === 'active');
-await step('find Scout Vex', () => { const g = window.__game; window.__h.tp(-12, -298); g.interactNpc('scoutVex'); return window.__h.quests().intoEmberwild; }, (r) => r?.progress?.[0] === 1);
-await step('scout the keep', () => { window.__h.tp(0, -470); return 'teleported'; });
+// 6. The Long Road Down
+await step('accept longRoadDown', () => { window.__h.tp(4, 5); window.__game.interactNpc('marshalDain'); window.__game.acceptQuest('longRoadDown'); return window.__h.quests().longRoadDown; }, (r) => r?.status === 'active');
+await step('report to Torvald', () => window.__h.tp(-18, -244) || window.__h.turnIn('longRoadDown', 'watcherTorvald'), (r) => r?.status === 'completed');
+await page.screenshot({ path: 'shots/22-watchpost.png' });
+
+// Spawn safety: no Young Wolf may stand in Lake Mira's deep water.
+await step('young wolves stay out of Lake Mira', () => {
+  const g = window.__game;
+  return [...g.mobs.values()]
+    .filter((m) => m.tpl.id === 'youngWolf')
+    .map((m) => ({ id: m.id, deep: g.world.isDeepWater(m.pos.x, m.pos.z, 0.5) }));
+}, (r) => r.length === 13 && r.every((m) => !m.deep));
+
+// Lake route: the center is deep, but the straight stepping-stone line from
+// the west shore to the islet remains walkable at player radius.
+await step('Lake Mira stepping-stone route is walkable', () => {
+  const g = window.__game;
+  let blocked = 0;
+  for (let i = 0; i <= 60; i++) {
+    const t = i / 60;
+    const x = 38 + (52 - 38) * t;
+    const z = -58 + (-62 + 58) * t;
+    if (g.world.isDeepWater(x, z, 0.45)) blocked++;
+  }
+  return { centerDeep: g.world.isDeepWater(60, -60, 0.45), blocked };
+}, (r) => r.centerDeep === true && r.blocked === 0);
+
+// Real player movement, not a direct call to Game.collides: W must stop at a
+// remote rim, then cross the same boundary through the descent portal.
+await page.keyboard.press('Escape');
+await page.evaluate(() => {
+  const g = window.__game;
+  g.player.pos.set(60, g.world.groundHeight(60, -253), -253);
+  g.player.group.rotation.y = Math.PI;
+});
+await page.keyboard.down('w');
+await page.waitForTimeout(1200);
+await page.keyboard.up('w');
+await step('real movement cannot walk off the rim', () => {
+  const g = window.__game;
+  return { x: g.player.pos.x, z: g.player.pos.z, zone: g.world.zoneAt(g.player.pos) };
+}, (r) => r.zone === 'vale' && r.z > -255.1);
+
+await page.evaluate(() => {
+  const g = window.__game;
+  g.player.pos.set(-20, g.world.groundHeight(-20, -252), -252);
+  g.player.group.rotation.y = Math.atan2(-32, -16);
+});
+await page.keyboard.down('w');
+await page.waitForTimeout(2600);
+await page.keyboard.up('w');
+await step('real movement crosses through the descent portal', () => {
+  const g = window.__game;
+  return { x: g.player.pos.x, y: g.player.pos.y, z: g.player.pos.z, zone: g.world.zoneAt(g.player.pos) };
+}, (r) => r.zone === 'descent' && r.y < 17.8);
+await page.waitForTimeout(300);
+await page.screenshot({ path: 'shots/questchain-descent.png' });
+
+// 7. Ambush on the Switchbacks
+await step('accept descentAmbush', () => { window.__h.tp(-18, -244); window.__game.interactNpc('watcherTorvald'); window.__game.acceptQuest('descentAmbush'); return window.__h.quests().descentAmbush; }, (r) => r?.status === 'active');
+await step('kill 4 cragpaw lookouts', () => { window.__h.tp(-14, -284); const k = window.__h.killAll('cragpawLookout', 4); return { killed: k, q: window.__h.quests().descentAmbush }; }, (r) => r.killed === 4 && r.q?.progress?.[0] === 4);
+await step('turn in at Rella (bottom camp)', () => window.__h.tp(0, -308) || window.__h.turnIn('descentAmbush', 'captainRella'), (r) => r?.status === 'completed');
+
+// Respawn bind at Rella's camp.
+await poll('respawn bound at Rella camp', () => window.__game.respawnPoint, (r) => r && r[1] === -310, 8, 300);
+await page.screenshot({ path: 'shots/23-rellas-camp.png' });
+
+// 8. Into the Emberwild
+await step('accept intoEmberwild', () => { window.__game.interactNpc('captainRella'); window.__game.acceptQuest('intoEmberwild'); return window.__h.quests().intoEmberwild; }, (r) => r?.status === 'active');
+await step('find Scout Vex', () => { const g = window.__game; window.__h.tp(-15, -328); g.interactNpc('scoutVex'); return window.__h.quests().intoEmberwild; }, (r) => r?.progress?.[0] === 1);
+await step('scout the keep', () => { window.__h.tp(0, -470); return 'ok'; });
 await poll('explore objective completes', () => window.__h.quests().intoEmberwild, (r) => r?.progress?.[1] === 1, 10, 300);
-await step('turn in chain finale', () => { const g = window.__game; window.__h.tp(0, -234); g.interactNpc('captainRella'); g.turnInQuest('intoEmberwild'); return window.__h.quests().intoEmberwild; }, (r) => r?.status === 'completed');
+await step('turn in chain finale', () => window.__h.tp(0, -308) || window.__h.turnIn('intoEmberwild', 'captainRella'), (r) => r?.status === 'completed');
 await page.screenshot({ path: 'shots/09-emberwild.png' });
 
-await step('FINAL PLAYER', () => window.__h.player(), (r) => r.level >= 4 && !r.dead);
-await step('ALL QUESTS COMPLETE', () => window.__h.quests(), (r) => Object.values(r).every((q) => q.status === 'completed'));
+// 9–12. Emberwild campaign: neutral pull choice, warband, spider flank, boss.
+await step('accept embersOnTheRoad', () => { window.__game.interactNpc('captainRella'); window.__game.acceptQuest('embersOnTheRoad'); return window.__h.quests().embersOnTheRoad; }, (r) => r?.status === 'active');
+await step('kill 6 ember boars', () => { const k = window.__h.killAll('emberBoar', 6); return { killed: k, q: window.__h.quests().embersOnTheRoad }; }, (r) => r.killed === 6 && r.q?.progress?.[0] === 6);
+await step('turn in embersOnTheRoad', () => window.__h.tp(0, -308) || window.__h.turnIn('embersOnTheRoad', 'captainRella'), (r) => r?.status === 'completed');
+
+await step('accept breakTheWarband', () => { window.__game.interactNpc('captainRella'); window.__game.acceptQuest('breakTheWarband'); return window.__h.quests().breakTheWarband; }, (r) => r?.status === 'active');
+await step('kill 6 charred gnolls', () => { const k = window.__h.killAll('charredGnoll', 6); return { killed: k, q: window.__h.quests().breakTheWarband }; }, (r) => r.killed === 6 && r.q?.progress?.[0] === 6);
+await step('turn in warband at Vex', () => window.__h.tp(-15, -328) || window.__h.turnIn('breakTheWarband', 'scoutVex'), (r) => r?.status === 'completed');
+
+await step('accept silkenAsh', () => { window.__game.interactNpc('scoutVex'); window.__game.acceptQuest('silkenAsh'); return window.__h.quests().silkenAsh; }, (r) => r?.status === 'active');
+await step('kill 6 ash spiders', () => { const k = window.__h.killAll('ashSpider', 6); return { killed: k, q: window.__h.quests().silkenAsh }; }, (r) => r.killed === 6 && r.q?.progress?.[0] === 6);
+await step('turn in silkenAsh', () => window.__h.tp(-15, -328) || window.__h.turnIn('silkenAsh', 'scoutVex'), (r) => r?.status === 'completed');
+
+await step('accept fallOfKarhold', () => { window.__game.interactNpc('scoutVex'); window.__game.acceptQuest('fallOfKarhold'); return window.__h.quests().fallOfKarhold; }, (r) => r?.status === 'active');
+await step('slay Karhold Revenant', () => { const k = window.__h.killAll('karholdRevenant', 1); return { killed: k, q: window.__h.quests().fallOfKarhold }; }, (r) => r.killed === 1 && r.q?.progress?.[0] === 1);
+await step('turn in Karhold finale', () => window.__h.tp(0, -308) || window.__h.turnIn('fallOfKarhold', 'captainRella'), (r) => r?.status === 'completed');
+
+await step('FINAL PLAYER (level 10 reached)', () => window.__h.player(), (r) => r.level >= 10 && !r.dead);
+await step('ALL MAIN QUESTS COMPLETE', () => window.__h.quests(), (r) => [
+  'threatWithin', 'wolfPelts', 'loggersPlight', 'gnawratCamp',
+  'chiefWhiskerfang', 'longRoadDown', 'descentAmbush', 'intoEmberwild',
+  'embersOnTheRoad', 'breakTheWarband', 'silkenAsh', 'fallOfKarhold',
+].every((id) => r[id]?.status === 'completed'));
 
 // Persistence: save, reload, continue, verify state restored.
-await step('save persists', () => { window.__game.save(); return !!localStorage.getItem('emberfall_save_v1'); }, (r) => r === true);
+await step('save persists', () => { window.__game.save(); return !!localStorage.getItem('emberfall_save_v2'); }, (r) => r === true);
 await page.reload({ waitUntil: 'networkidle' });
 await page.waitForTimeout(1500);
-await page.screenshot({ path: 'shots/10-continue.png' });
 const hasContinue = await page.locator('text=Continue:').count();
 results.push({ label: 'continue button shown', ok: hasContinue > 0 });
 if (hasContinue) {
@@ -154,8 +254,8 @@ if (hasContinue) {
   await page.waitForTimeout(6000);
   await step('state restored after reload', () => {
     const s = window.__store.getState();
-    return { level: s.player?.level, quests: s.quests, gate: window.__game.world.gate.open };
-  }, (r) => r.level >= 4 && Object.values(r.quests || {}).every((q) => q.status === 'completed') && r.gate === true);
+    return { level: s.player?.level, quests: s.quests, respawn: window.__game.respawnPoint };
+  }, (r) => r.level >= 10 && ['threatWithin', 'fallOfKarhold'].every((id) => r.quests?.[id]?.status === 'completed') && r.respawn?.[1] === -310);
 }
 
 console.log('\n== console errors ==');

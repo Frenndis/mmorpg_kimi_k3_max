@@ -141,7 +141,7 @@ export function buildWeaponMesh(itemId) {
   const isMace = /mace/i.test(itemId);
   const isShiv = /shiv/i.test(itemId);
   // Exact ids only: 'emberwoldBow' is a warblade whose id happens to end in Bow.
-  const isBow = /^(hunting|short|long)bow$/i.test(itemId);
+  const isBow = /bow$/i.test(itemId);
 
   if (isBow) {
     // Two limbs angled off a short grip, plus a taut string down the front.

@@ -14,14 +14,14 @@ import { FloatingText } from './systems/FloatingText.js';
 import { SpellFX } from './systems/SpellFX.js';
 import { audio } from './audio/AudioEngine.js';
 import { MOBS, SPAWN_AREAS } from './data/mobs.js';
-import { NPCS, QUESTS, QUEST_ORDER, questsForNpc, isQuestComplete, freshQuestState } from './data/quests.js';
+import { NPCS, QUESTS, questsForNpc, isQuestComplete, freshQuestState } from './data/quests.js';
 import { SPELLS, TALENTS, xpToNext, spellsKnownAt } from './data/classes.js';
-import { ITEM_TEMPLATES, makeItem, RARITY } from './data/items.js';
+import { ITEM_TEMPLATES, makeItem } from './data/items.js';
 import { useStore } from '../state/store.js';
 
 const INTERACT_RANGE = 4;
 const DEPEN_PASSES = 3;   // depenetration sweeps per move (a corner needs more than one)
-const SAVE_KEY = 'emberfall_save_v1';
+const SAVE_KEY = 'emberfall_save_v2';
 const WS_URL = `ws://${location.hostname}:8791`;
 
 export class Game {
@@ -45,14 +45,15 @@ export class Game {
     this._zone = null;
     this._raycaster = new THREE.Raycaster();
     this._started = false;
+    this.respawnPoint = [0, 10]; // abbey courtyard; Rella's Camp rebinds it
     this._toastLog = new Map(); // text -> last-shown performance.now(), for toastOnce dedupe
+    this._nextQuestPingId = 1;
   }
 
   get player() { return this._player; }
   get targetEntity() { return this.target && !this.target.dead ? this.target : (this.target?.dead ? this.target : null); }
 
   async start(name, cls, save = null) {
-    const store = useStore.getState();
     this.world = new World(this.engine.scene);
     this.floatingText = new FloatingText(this.engine.scene, this.engine.camera);
     this.spellFX = new SpellFX(this.engine.scene);
@@ -239,7 +240,7 @@ export class Game {
     if (hit.kind === 'player') this.setTarget(hit.entity);
   }
 
-  handleKey(code, e) {
+  handleKey(code) {
     const s = useStore.getState();
     const map = { KeyB: 'bags', KeyC: 'character', KeyL: 'quests', KeyN: 'talents', KeyH: 'help', KeyM: 'map' };
     if (map[code]) s.toggleWindow(map[code]);
@@ -257,11 +258,9 @@ export class Game {
 
   // ---------- collision ----------
   collides(x, z, r, fromX, fromZ) {
-    // Gate blocks passage while closed.
-    if (this.world.isGateClosed() && Math.abs(x) < 6) {
-      const gz = this.world.gate.z;
-      if ((this.player.pos.z > gz && z <= gz) || (this.player.pos.z < gz && z >= gz)) return true;
-    }
+    // Macro terrain boundaries: plateau rim and deep water. World owns both
+    // rules so players, mobs, pets, Charge and Blink share one contract.
+    if (fromX !== undefined && this.world.blocksTerrainStep(fromX, fromZ, x, z, r)) return true;
     for (const o of this.world.obstacles) {
       const dx = x - o.x, dz = z - o.z;
       const rr = o.r + r;
@@ -347,7 +346,7 @@ export class Game {
       return;
     }
     // Quest NPC.
-    // Talk objectives: talking to this NPC may progress a quest (e.g. reportToGate).
+    // Talk objectives: talking to this NPC may progress a quest (e.g. longRoadDown).
     this.progressTalk(npcId);
     this.refreshDialog(npcId);
     this.audio.play('click');
@@ -374,7 +373,9 @@ export class Game {
     return {
       marshalDain: 'The Light keep you. Dawnshire needs able hands.',
       sisterAnna: 'Blessings upon you, child.',
-      captainRella: 'Few pass this gate. Fewer return.',
+      loggerMina: 'Timber doesn\'t cut itself, friend.',
+      watcherTorvald: 'The falls on one side, the Emberwild on the other. Mind the drop.',
+      captainRella: 'You made it down in one piece. Good.',
       scoutVex: 'Quiet. The keep has ears.',
     }[npcId] || 'Greetings, traveler.';
   }
@@ -420,9 +421,8 @@ export class Game {
     this.audio.play('questComplete');
     this.addChat({ from: null, text: `Quest complete: ${q.name}`, channel: 'quest' });
     this.player.gainXp(q.rewards.xp);
-    if (qid === 'reportToGate') {
-      this.world.setGateOpen(true);
-      this.toastOnce('The North Gate grinds open...', 'quest');
+    if (qid === 'descentAmbush') {
+      this.toastOnce('The road down is clear. Rella\'s Camp is your new home away from home.', 'quest');
     }
     // Keep the dialog open but refreshed — the NPC may offer the next quest.
     this.refreshQuestUI();
@@ -473,10 +473,10 @@ export class Game {
   // Pings queue in the store and expire after 2.6s; concurrent objective
   // updates in one frame each get their own entry.
   questPing(label, n, total) {
-    const ping = { text: `${label}: ${n}/${total}`, ts: Date.now() + Math.random() };
+    const ping = { id: this._nextQuestPingId++, text: `${label}: ${n}/${total}` };
     useStore.setState({ questPings: [...useStore.getState().questPings.slice(-2), ping] });
     setTimeout(() => {
-      useStore.setState({ questPings: useStore.getState().questPings.filter((p) => p.ts !== ping.ts) });
+      useStore.setState({ questPings: useStore.getState().questPings.filter((p) => p.id !== ping.id) });
     }, 2600);
   }
 
@@ -701,7 +701,7 @@ export class Game {
   onPlayerDeath() {
     this.autoAttack = false;
     this.audio.play('death');
-    this.addChat({ from: null, text: 'You have died. Release to return to the abbey.', channel: 'sys' });
+    this.addChat({ from: null, text: `You have died. Release to return to ${this.respawnPoint?.[1] === -310 ? "Rella's Camp" : 'the abbey'}.`, channel: 'sys' });
     this.syncStore(true);
   }
 
@@ -788,6 +788,7 @@ export class Game {
       actionBar: [...p.actionBar],
       equipment, bags,
       questState: JSON.parse(JSON.stringify(this.questState)),
+      respawnPoint: [...(this.respawnPoint || [0, 10])],
     };
   }
 
@@ -832,7 +833,7 @@ export class Game {
     p.recalcStats();
     p._equipWeaponVisual();
     this.questState = save.questState || {};
-    if (this.questState.reportToGate?.status === 'completed') this.world.setGateOpen(true);
+    if (Array.isArray(save.respawnPoint)) this.respawnPoint = save.respawnPoint;
     this.refreshQuestUI();
     this.updateNpcMarkers();
   }
@@ -928,7 +929,7 @@ export class Game {
     const zone = this.world.zoneAt(p.pos);
     if (zone !== this._zone) {
       this._zone = zone;
-      const names = { town: 'Dawnshire Abbey', vale: 'Dawnshire Vale', emberwild: 'The Emberwild' };
+      const names = { town: 'Dawnshire Abbey', vale: 'Dawnreach Plateau', descent: 'The Descent', emberwild: 'The Emberwild' };
       useStore.setState({ zoneName: names[zone], zoneToast: Date.now() });
       this.audio.setZone(zone === 'town' ? 'town' : zone);
     }
@@ -937,6 +938,17 @@ export class Game {
     if (!this._exploreT || t - this._exploreT > 0.5) {
       this._exploreT = t;
       this.checkExploreObjectives();
+      // Rella's Camp respawn bind (FF14 aetheryte-style checkpoint).
+      if (
+        this.questState.descentAmbush?.status === 'completed' &&
+        this.respawnPoint[1] !== -310 &&
+        Math.hypot(p.pos.x, p.pos.z + 310) < 12
+      ) {
+        this.respawnPoint = [0, -310];
+        this.toastOnce('Rella\'s Camp is now your respawn point.', 'quest');
+        this.addChat({ from: null, text: 'Respawn point set: Rella\'s Camp.', channel: 'sys' });
+        this.audio.play('quest');
+      }
     }
 
     // Ambient one-shots: abbey bell in town, birdsong in the vale.

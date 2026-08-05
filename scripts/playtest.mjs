@@ -34,6 +34,7 @@ await new Promise((r) => setTimeout(r, 4000));
 const browser = await chromium.launch();
 const page = await browser.newPage({ viewport: { width: 1440, height: 810 } });
 const errors = [];
+const failures = [];
 page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
 page.on('pageerror', (e) => errors.push('PAGEERROR: ' + e.message));
 
@@ -60,9 +61,10 @@ await page.mouse.click(720, 400); // focus canvas (clears any modal click)
 // The character spawns facing north (-z): 'w' walks forward, toward the vale.
 await page.keyboard.down('w');
 await page.waitForTimeout(13000);
-await page.keyboard.up('s');
+await page.keyboard.up('w');
 const posAfter = await page.evaluate(() => window.__game?.player.pos.toArray().map((n) => +n.toFixed(1)));
 console.log('pos before/after walk:', JSON.stringify(posBefore), '->', JSON.stringify(posAfter));
+if (!posBefore || !posAfter || posAfter[2] > posBefore[2] - 15) failures.push('player did not walk north');
 await page.screenshot({ path: `${SHOTS}/03-walk.png` });
 
 console.log('== targeting + combat ==');
@@ -77,6 +79,7 @@ await page.keyboard.press('Tab');
 await page.waitForTimeout(600);
 const tgt = await page.evaluate(() => window.__store?.getState()?.target);
 console.log('target after Tab:', JSON.stringify(tgt));
+if (!tgt || tgt.name !== 'Young Wolf') failures.push('Tab did not target a Young Wolf');
 for (let i = 0; i < 4; i++) {
   await page.keyboard.press('1'); // firebolt
   await page.waitForTimeout(2600);
@@ -88,6 +91,7 @@ const combat = await page.evaluate(() => {
   return s ? { target: s.target, player: s.player && { hp: s.player.hp, resource: s.player.resource, xp: s.player.xp, level: s.player.level } } : null;
 });
 console.log('combat state:', JSON.stringify(combat));
+if (!combat?.player || combat.player.xp <= 0) failures.push('combat did not kill the target or grant XP');
 
 console.log('== looting ==');
 // Teleport onto the corpse of whatever we actually killed.
@@ -99,6 +103,7 @@ const killed = await page.evaluate(() => {
   return corpse.tpl.id;
 });
 console.log('corpse found:', killed);
+if (!killed) failures.push('no lootable corpse found after combat');
 await page.waitForTimeout(300);
 await page.keyboard.press('g');
 await page.waitForTimeout(700);
@@ -123,6 +128,7 @@ await page.keyboard.press('g');
 await page.waitForTimeout(800);
 const dlg = await page.evaluate(() => window.__store?.getState()?.dialog);
 console.log('dialog:', JSON.stringify(dlg));
+if (!dlg?.offers?.some((o) => o.qid === 'threatWithin')) failures.push('Marshal Dain did not offer the starting quest');
 await page.screenshot({ path: `${SHOTS}/07-dialog.png` });
 if (dlg?.offers?.length) {
   await page.evaluate(() => window.__game.acceptQuest('threatWithin'));
@@ -168,7 +174,11 @@ await page.screenshot({ path: `${SHOTS}/06-final.png` });
 
 console.log('\n== console errors ==');
 console.log(errors.length ? errors.slice(0, 20).join('\n---\n') : 'NONE');
+if (errors.length) failures.push(`${errors.length} browser console error(s)`);
+
+console.log(`\n== RESULT: ${failures.length ? 'FAILED' : 'PASSED'} ==`);
+if (failures.length) console.error('FAILURES:', failures.join(' | '));
 
 await browser.close();
 cleanup();
-process.exit(0);
+process.exit(failures.length ? 1 : 0);
