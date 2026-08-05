@@ -3,8 +3,8 @@ import { useStore } from '../state/store.js'
 import { getGame } from '../game/Game.js'
 import { QUESTS } from '../game/data/quests.js'
 import { ITEM_TEMPLATES } from '../game/data/items.js'
-import { Panel, GameButton } from './primitives.jsx'
-import { formatMoney, rarityColor } from './util.js'
+import { Panel, GameButton, Money } from './primitives.jsx'
+import { rarityColor } from './util.js'
 
 function RewardItems({ ids }) {
   if (!ids?.length) return null
@@ -67,7 +67,7 @@ export default function DialogWindow() {
         <div className="quest-section">Rewards</div>
         <div className="quest-rewards">
           {q.rewards.xp ? <div>{q.rewards.xp} XP</div> : null}
-          {q.rewards.money ? <div>{formatMoney(q.rewards.money)}</div> : null}
+          {q.rewards.money ? <div><Money value={q.rewards.money} /></div> : null}
           <RewardItems ids={q.rewards.items} />
           {detail.phase === 'complete' && chooseOne.length > 0 && (
             <div className="choose-one">

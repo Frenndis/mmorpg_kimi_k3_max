@@ -41,9 +41,78 @@ pulls the player out — quests send you through the gate.
 | Warrior | Rage     | Sword & board  | Strike (1), Heroic Slash (2), Charge (4), Rend (6), Shield Wall (8) |
 | Mage    | Mana     | Glass cannon   | Firebolt (1), Frost Nova (3), Arcane Missiles (5), Pyroblast (7), Blink (9) |
 | Priest  | Mana     | Healer/smite   | Smite (1), Heal (2), Shadow Word: Pain (4), Renew (6), Shield (8) |
+| Ranger  | Focus    | Bow + pet      | Arrow Shot (1), Serpent Sting (2), Concussive Shot (4), Mend Pet (6) |
 
 - Talents unlock at level 10: 3 tiers per class, 2 choices per tier
   (simple % modifiers / ability augments — classic talent feel).
+
+### The Ranger
+
+An agility class that fights at 25 yards with a wolf pup at its heel. Starts with
+a **Worn Hunting Bow** (5 dmg, 2.6 speed, +1 Agility) — same damage bracket as the
+Warrior's Worn Shortsword, traded across a slower swing for reach.
+
+**Focus** is mana wearing a different name: identical pool, identical spirit
+regen, identical drinking. Only the label on the bar changes
+(`CLASSES.ranger.resourceLabel`), so nothing in the resource pipeline forks.
+
+**Ranged auto-attack.** Reach comes off the *weapon*, not the class:
+`ITEM_TEMPLATES.huntingBow.ranged === true` is the only thing that switches a
+player from a 3y swing to a 25y shot, so no melee weapon and no melee class can
+ever take the ranged path.
+
+| | Melee auto-attack | Ranged auto-attack |
+|---|---|---|
+| Reach | 3y | 25y |
+| Minimum range | — | 6y (`Too close` toast, **no melee fallback**) |
+| Damage lands | 350ms impact frame of the swing (`_pendingSwing`) | when the arrow arrives (`onHit`) |
+| Attack table | one roll on the impact frame | one roll **at release** — the arrow is already fated when it leaves the string |
+
+The arrow is the existing `SpellFX.fireProjectile` with the neutral `physical`
+school, tracking the target so a moving mob still gets hit.
+
+Arrow Shot, Serpent Sting and Concussive Shot are bow abilities (`ranged: true`):
+they fly as arrows, share the 6y minimum, and resolve on arrival. Concussive
+Shot's 1.5s stun applies with its damage — a shot that misses does not stun.
+Serpent Sting is a weapon-scaling DoT that reuses the `shadow` school for its
+venom colour (there is no nature school; school is cosmetic — mob damage math
+ignores it).
+
+**Talents** (tier 3 / tier 2 / tier 1, one point per level from 10, as every class):
+
+| Tier | Choice A | Choice B |
+|------|----------|----------|
+| I | Lead Shot — Arrow Shot +15% damage | Lightning Reflexes — +10% Agility |
+| II | Deadly Aim — +5% crit | Pack Leader — pet damage +20% |
+| III | Quiver — ranged swings 0.3s faster | Improved Serpent Sting — +1 tick |
+
+### The wolf pup (pet)
+
+`src/game/entities/Pet.js`. A local companion, kept deliberately small so no
+existing system has to learn about pets:
+
+- **Follows** at 2.5m, runs to catch up past 4m (hysteresis, so a strafing owner
+  never makes it jitter), **teleports** to the owner's side past 30m or after 3
+  seconds of trying to move and going nowhere. It can be blocked, never stuck.
+- **Fights** whatever the owner is fighting: it engages while `autoAttack` is on
+  against a live hostile target, which the sim already turns on for a right-click
+  pull, a Tab pull, and any offensive cast that lands. Bites every 2.0s for 60%
+  of the owner's weapon swing, rolling the same physical attack table at the
+  owner's level.
+- Its bites are **credited to the owner**. That is what keeps `Mob.js` untouched:
+  a mob the pet kills still grants XP and loot, and mob AI keeps chasing the
+  player it already knows about. **Mobs never retarget the pet.**
+- **Untargetable**: no `userData` id and no click proxy, so Tab-targeting and
+  the click raycast cannot see it. It has no nameplate.
+- **HP** is 40% of the owner's max and scales as the owner levels. *Nothing
+  currently damages a pet* — mobs only ever swing at the player — so the pool is
+  future-proofing, and **Mend Pet on a healthy pup is a wasted cast** (overheal
+  is a no-op) exactly like any other overheal. Death (0 HP) despawns it and it
+  returns at full health after 8s beside the owner; releasing after your own
+  death brings it back with you.
+- **Not synced in multiplayer.** A remote Ranger renders as a Ranger (hood,
+  green leather, quiver) but their pet does not exist on your client. The server
+  only ever knew about classes, and it still only knows about classes.
 
 ## Combat depth
 

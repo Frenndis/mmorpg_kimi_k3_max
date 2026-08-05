@@ -140,6 +140,31 @@ export function buildWeaponMesh(itemId) {
   const isStaff = /staff/i.test(itemId);
   const isMace = /mace/i.test(itemId);
   const isShiv = /shiv/i.test(itemId);
+  // Exact ids only: 'emberwoldBow' is a warblade whose id happens to end in Bow.
+  const isBow = /^(hunting|short|long)bow$/i.test(itemId);
+
+  if (isBow) {
+    // Two limbs angled off a short grip, plus a taut string down the front.
+    const string = flat(0xd8d0bc, { roughness: 0.9 });
+    const grip = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.028, 0.2, 6), wood);
+    grip.position.y = 0.36;
+    g.add(grip);
+    for (const s of [1, -1]) {
+      const limb = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.024, 0.44, 5), wood);
+      limb.position.set(0, 0.36 + s * 0.31, 0.05);
+      limb.rotation.x = s * -0.26;
+      g.add(limb);
+      const tip = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.016, 0.12, 5), steel);
+      tip.position.set(0, 0.36 + s * 0.55, 0.12);
+      tip.rotation.x = s * -0.5;
+      g.add(tip);
+    }
+    const cord = new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.006, 1.16, 3), string);
+    cord.position.set(0, 0.36, 0.16);
+    g.add(cord);
+    g.traverse((m) => { if (m.isMesh) m.castShadow = true; });
+    return g;
+  }
 
   if (isStaff) {
     const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.045, 1.5, 6), wood);

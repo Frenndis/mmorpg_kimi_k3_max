@@ -139,7 +139,7 @@ function handleMessage(ws, msg) {
     const player = {
       id,
       name: trimmedName || 'Adventurer',
-      cls: ['warrior', 'mage', 'priest'].includes(msg.cls) ? msg.cls : 'warrior',
+      cls: ['warrior', 'mage', 'priest', 'ranger'].includes(msg.cls) ? msg.cls : 'warrior',
       pos: [0, 0, 10],
       ry: 0,
       moving: false,

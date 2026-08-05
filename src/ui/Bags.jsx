@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useStore } from '../state/store.js'
 import { getGame } from '../game/Game.js'
-import { Panel } from './primitives.jsx'
+import { Panel, Money } from './primitives.jsx'
 import ItemTooltip from './ItemTooltip.jsx'
 import { itemIcon, rarityColor } from './util.js'
 
@@ -42,6 +42,9 @@ export default function Bags() {
               )}
             </button>
           ))}
+        </div>
+        <div className="bags-footer">
+          <Money value={player.money} />
         </div>
       </Panel>
       {tip && <ItemTooltip {...tip} />}

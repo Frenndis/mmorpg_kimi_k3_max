@@ -74,6 +74,17 @@
 .panel-close:hover { color: #ffd100; }
 .panel-body { padding: 10px; }
 
+/* ---------- money (WoW gold/silver/copper, colored coin dots) ---------- */
+.money { display: inline-flex; align-items: center; gap: 7px; }
+.money-part { display: inline-flex; align-items: center; gap: 3px; }
+.money-dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.45);
+}
+
 .bar {
   position: relative;
   height: 14px;
@@ -144,7 +155,7 @@
   flex-direction: column;
   align-items: center;
   gap: 18px;
-  max-width: 780px;
+  max-width: 980px;
   padding: 30px;
 }
 .cs-title {
@@ -176,7 +187,7 @@
   outline: none;
 }
 .cs-name-input:focus { border-color: #c8aa64; }
-.cs-classes { display: flex; gap: 16px; }
+.cs-classes { display: flex; flex-wrap: wrap; justify-content: center; gap: 16px; }
 .cs-class-card {
   width: 220px;
   background: #0d0f14ee;
@@ -561,7 +572,11 @@
 .nameplate.targeted .np-hp { border-color: #c8aa64; height: 5px; }
 
 /* ---------- windows shared ---------- */
-.loot-window { right: 18px; bottom: 90px; width: 240px; }
+/* Default (no cursor coords, e.g. missing input state): centered like the
+   other modal windows below. When cursor coords are known, LootWindow.jsx
+   adds .loot-window-cursor and sets left/top inline (clamped to viewport). */
+.loot-window { left: 50%; top: 50%; transform: translate(-50%, -50%); width: 240px; }
+.loot-window.loot-window-cursor { left: 0; top: 0; transform: none; }
 .vendor-window { left: 50%; top: 50%; transform: translate(-50%, -50%); width: 460px; max-width: 460px; }
 .dialog-window { left: 50%; top: 50%; transform: translate(-50%, -50%); width: 420px; max-width: 420px; }
 .quest-log { left: 60px; top: 80px; width: 380px; max-height: 70vh; overflow-y: auto; }
@@ -629,6 +644,13 @@
   display: grid;
   grid-template-columns: repeat(4, 40px);
   gap: 5px;
+}
+.bags-footer {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 8px;
+  padding-top: 6px;
+  border-top: 1px solid #8a6d3b44;
 }
 .bag-slot {
   position: relative;

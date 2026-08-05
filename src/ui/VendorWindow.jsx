@@ -1,9 +1,9 @@
 import { useMemo, useState } from 'react'
 import { useStore } from '../state/store.js'
 import { getGame } from '../game/Game.js'
-import { Panel } from './primitives.jsx'
+import { Panel, Money } from './primitives.jsx'
 import ItemTooltip from './ItemTooltip.jsx'
-import { formatMoney, itemIcon, rarityColor } from './util.js'
+import { itemIcon, rarityColor } from './util.js'
 
 export default function VendorWindow() {
   const vendor = useStore((s) => s.vendor)
@@ -25,7 +25,7 @@ export default function VendorWindow() {
         className="vendor-window"
         onClose={() => useStore.setState({ vendor: null })}
       >
-        <div className="vendor-money">Your coin: {formatMoney(player.money)}</div>
+        <div className="vendor-money">Your coin: <Money value={player.money} /></div>
         <div className="vendor-columns">
           <div className="vendor-buy">
             <div className="vendor-section-title">Buy</div>
@@ -42,7 +42,7 @@ export default function VendorWindow() {
                 >
                   <span className="loot-icon">{itemIcon(tpl)}</span>
                   <span className="loot-name" style={{ color: rarityColor(tpl) }}>{tpl.name}</span>
-                  <span className="vendor-price">{formatMoney(price)}</span>
+                  <Money value={price} className="vendor-price" />
                 </button>
               )
             })}

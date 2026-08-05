@@ -12,6 +12,12 @@ export class Input {
   constructor(domElement) {
     this.dom = domElement;
     this.keys = new Set();
+    // Last known client-space cursor position (page px), tracked independent
+    // of camera/click logic. Used by the loot window to open under the
+    // cursor, WoW-style — including when loot is triggered via keyboard,
+    // where it's just "last known position".
+    this.mouseX = typeof window !== 'undefined' ? window.innerWidth / 2 : 0;
+    this.mouseY = typeof window !== 'undefined' ? window.innerHeight / 2 : 0;
     this.mouseDX = 0;
     this.mouseDY = 0;
     this.wheel = 0;
@@ -49,6 +55,7 @@ export class Input {
     window.addEventListener('blur', () => { this.keys.clear(); this.rmb = false; this.lmb = false; });
 
     this.dom.addEventListener('mousedown', (e) => {
+      this.mouseX = e.clientX; this.mouseY = e.clientY;
       const r = this.dom.getBoundingClientRect();
       const x = ((e.clientX - r.left) / r.width) * 2 - 1;
       const y = -(((e.clientY - r.top) / r.height) * 2 - 1);
@@ -85,6 +92,7 @@ export class Input {
       }
     });
     window.addEventListener('mousemove', (e) => {
+      this.mouseX = e.clientX; this.mouseY = e.clientY;
       if (this.rmb) this.rmbDrag += Math.abs(e.movementX) + Math.abs(e.movementY);
       if (this.lmb) this.lmbDrag += Math.abs(e.movementX) + Math.abs(e.movementY);
       // Either button feeds the same delta; Game routes it (LMB orbits the

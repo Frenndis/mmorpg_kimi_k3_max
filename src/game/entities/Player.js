@@ -20,6 +20,10 @@ const GROUND_SNAP_TOLERANCE = 0.6; // ground drop a walking step may swallow bef
 const MOVE_RADIUS = 0.45;    // player collision radius
 const SWEEP_STEP = 0.4;      // gap-closer march increment (charge/blink)
 const SWING_IMPACT = 350;    // ms into the swing animation where the weapon visually connects
+const MELEE_RANGE = 3;       // auto-attack reach with a melee weapon
+const RANGED_RANGE = 25;     // auto-attack reach with a ranged weapon (bow)
+const RANGED_MIN_RANGE = 6;  // inside this a bow cannot be drawn at all (classic)
+const ARROW_SPEED = 42;      // m/s — faster than a spell bolt, still readable in flight
 const RANGE_GRACE = 2;       // slack before an in-progress cast breaks on distance
 const LAND_SQUASH = 0.12;    // seconds of knee-bend after touching down
 const BOUND_X = 170, BOUND_Z_MIN = -555, BOUND_Z_MAX = 20;
@@ -66,8 +70,8 @@ export class Player {
     this._want = new THREE.Vector3();
     this._step = new THREE.Vector3();
 
-    // Starter gear.
-    const starterWeapon = { warrior: 'wornSword', mage: 'wornStaff', priest: 'wornMace' }[cls];
+    // Starter gear (the weapon is class data — see CLASSES[cls].starterWeapon).
+    const starterWeapon = this.classDef.starterWeapon || 'wornSword';
     this.equipment.weapon = { ...ITEM_TEMPLATES[starterWeapon], uid: 9001, count: 1 };
     this.equipment.chest = { ...ITEM_TEMPLATES.clothVest, uid: 9002, count: 1 };
     this.equipment.legs = { ...ITEM_TEMPLATES.clothPants, uid: 9003, count: 1 };
@@ -88,7 +92,10 @@ export class Player {
 
   get pos() { return this.group.position; }
   get height() { return this.model.height; }
-  get resourceName() { return this.classDef.resource === 'rage' ? 'Rage' : 'Mana'; }
+  get resourceName() { return this.classDef.resource === 'rage' ? 'Rage' : (this.classDef.resourceLabel || 'Mana'); }
+  // Auto-attacks fire arrows instead of swinging when the equipped weapon is
+  // ranged. Melee classes can never see this: no melee weapon carries the flag.
+  get isRanged() { return !!this.weapon.ranged; }
 
   talentState() {
     const s = baseTalentState();
@@ -105,7 +112,7 @@ export class Player {
     const lvl = this.level - 1;
     const stats = {
       str: base.str + lvl * 2,
-      agi: base.agi + lvl * 1.5,
+      agi: (base.agi + lvl * 1.5) * (1 + ts.agiMult),
       int: Math.round((base.int + lvl * 2) * (1 + ts.intMult)),
       sta: Math.round((base.sta + lvl * 2) * (1 + ts.staMult)),
       spi: Math.round((base.spi + lvl * 1.5) * (1 + ts.spiMult)),
@@ -130,6 +137,15 @@ export class Player {
 
   get weapon() { return this.equipment.weapon || { stats: { dmg: 2, speed: 2.0 }, name: 'Fists' }; }
 
+  // Weapon-damage multiplier of a weapon-scaling spell, talents folded in.
+  // One place, so the tooltip and the swing can never disagree.
+  weaponSpellMult(spell) {
+    let mult = spell.damage?.mult || 0;
+    if (spell.id === 'heroicSlash') mult += this.ts.heroicSlashMult;
+    if (spell.id === 'arrowShot') mult += this.ts.arrowShotMult;
+    return mult;
+  }
+
   // Deterministic mean damage — used by tooltips so the number is stable.
   swingDamageMean() {
     const w = this.weapon;
@@ -138,11 +154,7 @@ export class Player {
 
   spellDamageMean(spell) {
     if (!spell.damage) return 0;
-    if (spell.damage.mult) {
-      let mult = spell.damage.mult;
-      if (spell.id === 'heroicSlash') mult += this.ts.heroicSlashMult;
-      return this.swingDamageMean() * mult;
-    }
+    if (spell.damage.mult) return this.swingDamageMean() * this.weaponSpellMult(spell);
     let dmg = spell.damage.base + (spell.damage.intScale || 0) * this.stats.int;
     if (spell.damage.school === 'fire') dmg *= 1 + this.ts.fireMult;
     return dmg;
@@ -180,7 +192,7 @@ export class Player {
 
   spellDamage(spell) {
     if (!spell.damage) return 0;
-    if (spell.damage.mult) return this.swingDamage() * spell.damage.mult;
+    if (spell.damage.mult) return this.swingDamage() * this.weaponSpellMult(spell);
     let dmg = spell.damage.base + (spell.damage.intScale || 0) * this.stats.int;
     if (spell.damage.school === 'fire') dmg *= 1 + this.ts.fireMult;
     return dmg * (0.9 + Math.random() * 0.2);
@@ -567,6 +579,15 @@ export class Player {
       g.audio.play('holy');
       return;
     }
+    if (spell.heal && spell.petTarget) {
+      // Mend Pet: the companion is the only valid target; with no pet out it is
+      // a wasted cast, exactly like healing a corpse.
+      const pet = g.pet;
+      if (!pet || pet.dead) { g.toastOnce('You have no pet.', 'error'); return; }
+      pet.heal(this.spellHealAmount(spell));
+      g.audio.play('heal');
+      return;
+    }
     if (spell.heal) {
       this.heal(this.spellHealAmount(spell));
       return;
@@ -586,18 +607,30 @@ export class Player {
       let dotDmg;
       if (spell.dot.mult) dotDmg = this.swingDamage() * spell.dot.mult;
       else dotDmg = spell.dot.base + (spell.dot.intScale || 0) * this.stats.int;
-      const ticks = spell.dot.ticks + (spell.id === 'shadowWordPain' ? this.ts.swpTicks : 0);
-      target.dots.push({
-        dmg: Math.max(1, Math.round(dotDmg / ticks)), ticks,
-        interval: spell.dot.interval, next: now + spell.dot.interval * 1000,
-        source: this, school: spell.dot.school || 'physical',
-      });
-      g.audio.play(spell.dot.school === 'shadow' ? 'shadow' : 'hit');
+      let ticks = spell.dot.ticks;
+      if (spell.id === 'shadowWordPain') ticks += this.ts.swpTicks;
+      if (spell.id === 'serpentSting') ticks += this.ts.serpentTicks;
+      const school = spell.dot.school || 'physical';
+      const applyDot = () => {
+        if (target.dead) return;
+        target.dots.push({
+          dmg: Math.max(1, Math.round(dotDmg / ticks)), ticks,
+          interval: spell.dot.interval, next: performance.now() + spell.dot.interval * 1000,
+          source: this, school,
+        });
+      };
+      // A ranged dot rides an arrow: it takes hold when the shot lands.
+      if (spell.ranged) this._shootArrow(target, applyDot);
+      else applyDot();
+      g.audio.play(school === 'shadow' ? 'shadow' : 'hit');
       return;
     }
     if (spell.damage && target) {
       const school = spell.damage.school;
-      if (spell.damage.mult) {
+      if (spell.ranged && spell.damage.mult) {
+        // Bow ability: one attack-table roll at release, outcome on arrival.
+        this._fireArrow(target, this.weaponSpellMult(spell), spell.stun || 0);
+      } else if (spell.damage.mult) {
         // Melee instant: rolls the same single-roll table as an auto-attack, so
         // the ability's own crit chance replaces the generic one here.
         const outcome = this.meleeRoll(target);
@@ -606,9 +639,7 @@ export class Player {
           g.audio.play('swing');
         } else {
           const meleeCrit = outcome === 'crit';
-          let mult = spell.damage.mult;
-          if (spell.id === 'heroicSlash') mult += this.ts.heroicSlashMult;
-          const dmg = this.swingDamage() * mult * (meleeCrit ? 2 : 1);
+          const dmg = this.swingDamage() * this.weaponSpellMult(spell) * (meleeCrit ? 2 : 1);
           target.takeDamage(dmg, this, { isCrit: meleeCrit, school });
           g.audio.play(meleeCrit ? 'crit' : school === 'physical' ? 'hit' : 'swing');
           if (meleeCrit && this.ts.deepWounds) {
@@ -634,6 +665,35 @@ export class Player {
     }
     // Plain melee-instant (strike): also triggers a rage gain
     if (spell.generatesRage) this.gainRage(spell.generatesRage);
+  }
+
+  // ---- bow ----
+  // Launch a tracking arrow at `target`; `onHit` resolves when it lands. The
+  // arrow reuses the spell-projectile pool with the neutral 'physical' school,
+  // so an arrow reads as a pale gold streak rather than a coloured bolt.
+  _shootArrow(target, onHit) {
+    const g = this.game;
+    const from = this.pos.clone().add(new THREE.Vector3(0, this.height * 0.72, 0));
+    const to = target.pos.clone().add(new THREE.Vector3(0, target.height * 0.6, 0));
+    g.spellFX.fireProjectile({ from, to, school: 'physical', speed: ARROW_SPEED, track: target, onHit });
+    g.audio.play('swing');
+  }
+
+  // A bow attack. The attack table is rolled ONCE, at release — the arrow is
+  // already fated when it leaves the string — and the outcome is applied on
+  // arrival instead of on the melee impact frame.
+  _fireArrow(target, mult = 1, stunSecs = 0) {
+    const g = this.game;
+    const outcome = this.meleeRoll(target);
+    const isCrit = outcome === 'crit';
+    const dmg = outcome === 'miss' ? 0 : this.swingDamage() * mult * (isCrit ? 2 : 1);
+    this._shootArrow(target, () => {
+      if (this.dead || target.dead) return;
+      if (outcome === 'miss') { this._meleeMiss(target); return; }
+      target.takeDamage(dmg, this, { isCrit, school: 'physical' });
+      if (stunSecs > 0) target.stunUntil = performance.now() + stunSecs * 1000;
+      g.audio.play(isCrit ? 'crit' : 'hit');
+    });
   }
 
   // March a gap-closer along `dir` in fixed increments, stopping at the first
@@ -876,22 +936,36 @@ export class Player {
     this.swingAnim = Math.max(0, this.swingAnim - dt);
     const target = g.targetEntity;
     let attacking = this.swingAnim > 0;
-    if (g.autoAttack && target?.hostile && !target.dead && this.pos.distanceTo(target.pos) <= 3 && !this.casting) {
+    // Reach comes from the weapon: melee 3y, bow 25y. A melee class never takes
+    // the ranged path — no melee weapon carries the `ranged` flag.
+    const ranged = this.isRanged;
+    const reach = ranged ? RANGED_RANGE : MELEE_RANGE;
+    if (g.autoAttack && target?.hostile && !target.dead && this.pos.distanceTo(target.pos) <= reach && !this.casting) {
       // Face the target while auto-attacking (classic melee feel).
       const wantYaw = Math.atan2(target.pos.x - this.pos.x, target.pos.z - this.pos.z);
       let ydiff = wantYaw - this.group.rotation.y;
       while (ydiff > Math.PI) ydiff -= Math.PI * 2;
       while (ydiff < -Math.PI) ydiff += Math.PI * 2;
       this.group.rotation.y += ydiff * Math.min(1, 14 * dt);
-      if (this.attackTimer <= 0) {
-        this.attackTimer = this.weapon.stats.speed || 2.0;
+      // A bow needs room: inside the minimum range there is no shot and no
+      // melee fallback, just the classic complaint.
+      if (ranged && this.pos.distanceTo(target.pos) < RANGED_MIN_RANGE) {
+        g.toastOnce('Too close', 'error');
+      } else if (this.attackTimer <= 0) {
+        const speed = this.weapon.stats.speed || 2.0;
+        this.attackTimer = ranged ? Math.max(1, speed - this.ts.rangedHaste) : speed;
         this.swingAnim = 0.4;
         attacking = true;
-        // Whoosh now, damage when the weapon actually arrives.
-        this._pendingSwing = { target, at: now + SWING_IMPACT };
-        g.audio.play('swing');
         this._enterCombat();
         if (g.net?.connected) g.net.sendSwing();
+        if (ranged) {
+          // Loose now, damage where the arrow lands (no _pendingSwing timer).
+          this._fireArrow(target, 1);
+        } else {
+          // Whoosh now, damage when the weapon actually arrives.
+          this._pendingSwing = { target, at: now + SWING_IMPACT };
+          g.audio.play('swing');
+        }
       }
     }
 

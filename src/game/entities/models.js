@@ -4,8 +4,9 @@
 // canvas-texture faces, emissive accents. No external assets.
 //
 // Public API (the sim depends on this exact shape):
-//   buildHumanoid(kind)             kind: 'warrior'|'mage'|'priest'|'guard'|'priestess'|'vendor'|'innkeeper'|'scout'
+//   buildHumanoid(kind)             kind: 'warrior'|'mage'|'priest'|'ranger'|'guard'|'priestess'|'vendor'|'innkeeper'|'scout'
 //   buildMob(type, tint, scale)     type: 'wolf'|'gnawrat'|'boar'|'spider'|'revenant'
+//                                   (the ranger's wolf pup is buildMob('wolf', tint, 0.6))
 //   -> ModelInstance { group, height, socket, animate(state, dt, t), setDead(dead), dispose() }
 //   group origin is at the feet; the model FACES +Z when group.rotation.y === 0.
 //
@@ -265,6 +266,7 @@ const HUMANOIDS = {
   warrior:   { skin: 0xe0aa78, mood: 'stern', cloth: 0x8a2f2f, trim: 0xc8a03a, hair: 0x3a2a18, style: 'plate' },
   mage:      { skin: 0xe8b88a, mood: 'calm',  cloth: 0x3a4a9a, trim: 0x7ab8d8, hair: 0x2a2a30, style: 'robe', hat: true, wideSleeves: true },
   priest:    { skin: 0xe0b088, mood: 'calm',  cloth: 0xe6dfc8, trim: 0xc8a03a, hair: 0x6a5a48, style: 'robe', hood: true, pads: true },
+  ranger:    { skin: 0xd8a878, mood: 'stern', cloth: 0x44603a, trim: 0x8a6a42, hair: 0x4a3a22, style: 'leather', hood: true, cape: 0x2f4a2a, quiver: true },
   priestess: { skin: 0xf0c49a, mood: 'calm',  cloth: 0xdde4f0, trim: 0x8ab8d8, hair: 0x8a6a3a, style: 'robe', hood: true, pads: true, cape: 0x7a9cc0 },
   guard:     { skin: 0xd8a070, mood: 'stern', cloth: 0x707880, trim: 0x8a2f2f, hair: 0x4a3a28, style: 'mail', helmet: true, cape: 0x8a2f2f, spear: true },
   vendor:    { skin: 0xe0aa78, mood: 'calm',  cloth: 0x7a8a4a, trim: 0x8a6a42, hair: 0x5a4a38, style: 'apron' },
@@ -448,8 +450,29 @@ export function buildHumanoid(kind) {
     torsoG.add(strap);
   }
 
+  if (pal.quiver) {
+    // Arrow quiver slung diagonally across the upper back, fletchings clearing
+    // the right shoulder. The ranger's bow lives in the hand socket (the
+    // equipped weapon), so the back carries the ammunition instead.
+    const q = G(fall, -0.14, 1.28, -0.17);
+    q.rotation.z = 0.4;
+    q.rotation.x = -0.18;
+    q.add(M(cyl(0.06, 0.07, 0.34, 7), leatherMat, 0, 0.17, 0));
+    q.add(M(cyl(0.066, 0.066, 0.03, 7), trimMat, 0, 0.33, 0)); // rim
+    const shaftMat = toon(0x8a7a5a);
+    const fletchMat = toon(pal.cape || pal.trim);
+    for (let i = 0; i < 3; i++) {
+      const ax = (i - 1) * 0.032;
+      q.add(M(cyl(0.006, 0.006, 0.26, 3), shaftMat, ax, 0.44, 0.006));
+      q.add(M(cone(0.022, 0.07, 4), fletchMat, ax, 0.6, 0.006));
+    }
+    const strap = M(box(0.05, 0.52, 0.02), toon(0x3a2c1c), 0, 1.28, -0.155);
+    strap.rotation.z = -0.5;
+    fall.add(strap);
+  }
+
   if (pal.cape) {
-    const short = kind === 'scout';
+    const short = kind === 'scout' || kind === 'ranger';
     capeJoints = buildCape(fall, toon(pal.cape), short ? 0.3 : 0.36, short ? 0.24 : 0.3, short ? 2 : 3);
   }
 

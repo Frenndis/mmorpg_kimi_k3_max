@@ -26,6 +26,9 @@ export const ITEM_TEMPLATES = {
   wornSword: T('wornSword', 'Worn Shortsword', 'weapon', 'common', 1, { dmg: 4, speed: 2.2 }),
   wornStaff: T('wornStaff', 'Worn Staff', 'weapon', 'common', 1, { dmg: 3, speed: 2.6, int: 1 }),
   wornMace: T('wornMace', 'Worn Mace', 'weapon', 'common', 1, { dmg: 3, speed: 2.4, spi: 1 }),
+  // `ranged: true` is what makes an auto-attack fire an arrow (25y, 6y minimum)
+  // instead of swinging in melee — see Player#isRanged.
+  huntingBow: T('huntingBow', 'Worn Hunting Bow', 'weapon', 'common', 1, { dmg: 5, speed: 2.6, agi: 1 }, { ranged: true }),
   clothVest: T('clothVest', 'Frayed Cloth Vest', 'chest', 'common', 1, { armor: 3 }),
   clothPants: T('clothPants', 'Frayed Cloth Pants', 'legs', 'common', 1, { armor: 2 }),
   clothShoes: T('clothShoes', 'Frayed Cloth Shoes', 'feet', 'common', 1, { armor: 1 }),
@@ -34,6 +37,7 @@ export const ITEM_TEMPLATES = {
   footmanSword: T('footmanSword', 'Footman\'s Sword', 'weapon', 'common', 4, { dmg: 8, speed: 2.2 }, { buyPrice: 45 }),
   acolyteStaff: T('acolyteStaff', 'Acolyte\'s Staff', 'weapon', 'common', 4, { dmg: 6, speed: 2.6, int: 3 }, { buyPrice: 48 }),
   lightMace: T('lightMace', 'Cleric\'s Light Mace', 'weapon', 'common', 4, { dmg: 6, speed: 2.4, spi: 3 }, { buyPrice: 46 }),
+  longbow: T('longbow', 'Fletcher\'s Longbow', 'weapon', 'common', 4, { dmg: 7, speed: 2.6, agi: 3 }, { buyPrice: 47, ranged: true }),
   paddedVest: T('paddedVest', 'Padded Vest', 'chest', 'common', 4, { armor: 8, sta: 2 }, { buyPrice: 30 }),
   paddedLegs: T('paddedLegs', 'Padded Leggings', 'legs', 'common', 4, { armor: 6, sta: 2 }, { buyPrice: 24 }),
   paddedBoots: T('paddedBoots', 'Padded Boots', 'feet', 'common', 4, { armor: 4, sta: 1 }, { buyPrice: 18 }),

@@ -380,45 +380,10 @@ export class World {
     const G = this._glow, C = this._cloth;
     const gh = groundHeight;
 
-    // === Dawnshire Abbey (-14,-21), door faces south into the courtyard ===
-    S.add(BOX, -14, 3, -21, { sx: 14, sy: 6, sz: 9 });                      // hall
-    R.add(gableRoofGeo(15.5, 4.6, 10.5), -14, 6, -21);                       // steep blue roof
-    S.add(BOX, -5.5, 5.5, -22, { sx: 3.4, sy: 11, sz: 3.4 });               // bell tower
-    R.add(CONE8, -5.5, 12.6, -22, { sx: 2.6, sy: 3.2, sz: 2.6, ry: Math.PI / 4 });
-    W.add(BOX, -5.5, 15.1, -22, { sx: 0.16, sy: 1.6, sz: 0.16 });           // cross post
-    W.add(BOX, -5.5, 15.35, -22, { sx: 0.9, sy: 0.16, sz: 0.16 });          // cross bar
-    // Arched belfry openings (dark insets) + gold bell
-    for (const [dx, dz, ry] of [[0, 1.75, 0], [0, -1.75, Math.PI], [1.75, 0, Math.PI / 2], [-1.75, 0, -Math.PI / 2]]) {
-      I.add(BOX, -5.5 + dx, 9.6, -22 + dz, { sx: dx ? 0.1 : 1.5, sy: 2, sz: dz ? 0.1 : 1.5, ry });
-    }
-    G.add(CYL8, -5.5, 9.4, -22, { sx: 0.45, sy: 0.7, sz: 0.45 });           // bell glows warm
-    // Door + steps + torches
-    W.add(BOX, -14, 1.5, -16.42, { sx: 2.4, sy: 3, sz: 0.25 });             // wooden door
-    S.add(BOX, -14, 0.15, -15.6, { sx: 4, sy: 0.3, sz: 1.6 });              // steps
-    S.add(BOX, -14, 0.42, -16.1, { sx: 3.2, sy: 0.25, sz: 1 });
-    // Warm windows: hall sides + rose window over the door
-    for (const wx of [-18.5, -15.5, -12.5, -9.5]) {
-      G.add(BOX, wx, 3.4, -16.44, { sx: 1, sy: 1.6, sz: 0.12 });
-      G.add(BOX, wx, 3.4, -25.56, { sx: 1, sy: 1.6, sz: 0.12 });
-    }
-    G.add(CYL8, -14, 4.9, -16.44, { sx: 0.8, sy: 0.12, sz: 0.8, rx: Math.PI / 2 });
-    // Door torches (flames + one shared point light)
-    this._addTorch(-15.8, 2.6, -16.2);
-    this._addTorch(-12.2, 2.6, -16.2);
-    this._addPointLight(-14, 3, -15.2, 0xffb060, 22, 15);
-    this.obstacles.push(
-      { x: -18, z: -21, r: 4.8 }, { x: -10, z: -21, r: 4.8 }, { x: -5.5, z: -22, r: 2.7 },
-    );
-
-    // === Inn hut (17,-6), door faces the courtyard ===
-    S.add(BOX, 17, 1.8, -6, { sx: 6, sy: 3.6, sz: 5 });
-    R.add(gableRoofGeo(7, 2.4, 6), 17, 3.6, -6, {});
-    S.add(BOX, 19.2, 5.2, -7.5, { sx: 0.9, sy: 2.4, sz: 0.9 });            // chimney
-    W.add(BOX, 13.94, 1.1, -6, { sx: 0.2, sy: 2.2, sz: 1.3 });             // door (-x face)
-    G.add(BOX, 13.94, 2, -4, { sx: 0.12, sy: 0.9, sz: 0.9 });
-    G.add(BOX, 13.94, 2, -8, { sx: 0.12, sy: 0.9, sz: 0.9 });
-    G.add(BOX, 17, 2, -3.44, { sx: 1, sy: 0.9, sz: 0.12 });
-    this.obstacles.push({ x: 17, z: -6, r: 4 });
+    // === Dawnshire Abbey (-14,-21) + Hearthstone Inn (16.5,-6) ===
+    // Both are hollow: 4 wall segments around a real interior (see below).
+    this._buildAbbey();
+    this._buildInn();
 
     // === Vendor stall (15,3) behind Bram Goodbarrel (12,2) ===
     for (const [px, pz] of [[13.8, 1.6], [16.2, 1.6], [13.8, 4.4], [16.2, 4.4]]) {
@@ -431,6 +396,57 @@ export class World {
     // Striped awning (sloped cloth)
     C.add(BOX, 15, 2.5, 3, { sx: 3.2, sy: 0.08, sz: 3.4, rx: -0.18 });
     this.obstacles.push({ x: 15, z: 3, r: 2.2 }, { x: 16.6, z: 1, r: 0.9 }, { x: 13.2, z: 4.8, r: 0.7 });
+
+    // Vendor's stock: crates + barrels stacked behind the stall (one circle).
+    W.add(BOX, 18.1, 0.45, 4.2, { sx: 0.9, sy: 0.9, sz: 0.9, ry: 0.2 });
+    W.add(BOX, 18.0, 1.18, 4.25, { sx: 0.6, sy: 0.56, sz: 0.6, ry: -0.5 });
+    W.add(CYL8, 17.8, 0.55, 5.5, { sx: 0.44, sy: 1.1, sz: 0.44 });
+    I.add(CYL8, 17.8, 0.85, 5.5, { sx: 0.47, sy: 0.09, sz: 0.47 });        // barrel hoop
+    W.add(CYL8, 18.6, 0.5, 6.4, { sx: 0.4, sy: 1, sz: 0.4, rz: Math.PI / 2, ry: 0.4 });
+    C.add(BOX, 17.0, 0.24, 5.4, { sx: 0.9, sy: 0.48, sz: 0.7, ry: 0.6 });  // grain sack
+    this.obstacles.push({ x: 18, z: 5, r: 1.5 });
+
+    // === Notice board by Marshal Dain (4,8) — quests and bounties ===
+    const nb = { x: 7.6, z: 9.2, ry: -0.42 };
+    for (const s of [-0.75, 0.75]) {
+      W.add(CYL6, nb.x + Math.cos(nb.ry) * s, 0.75, nb.z - Math.sin(nb.ry) * s,
+        { sx: 0.12, sy: 1.5, sz: 0.12 });
+    }
+    W.add(BOX, nb.x, 1.45, nb.z, { sx: 1.9, sy: 1.1, sz: 0.12, ry: nb.ry });
+    R.add(gableRoofGeo(2.2, 0.45, 0.7), nb.x, 2.0, nb.z, { ry: nb.ry });   // little shingle cap
+    for (const [s, h, w] of [[-0.55, 1.6, 0.42], [0.05, 1.45, 0.5], [0.62, 1.62, 0.36]]) {
+      this._bone.add(BOX, nb.x + Math.cos(nb.ry) * s + Math.sin(nb.ry) * 0.08, h,
+        nb.z - Math.sin(nb.ry) * s + Math.cos(nb.ry) * 0.08,
+        { sx: w, sy: 0.5, sz: 0.02, ry: nb.ry, rz: (s % 0.3) * 0.4 });     // pinned notices
+    }
+    this.obstacles.push({ x: nb.x, z: nb.z, r: 0.6 });
+
+    // === Straw bales in the quiet south-east corner (stable-ish) ===
+    for (const [hx, hz, hy, hr] of [[18.3, 12.6, 0.45, 0.55], [18.5, 13.7, 0.45, 0.55], [18.4, 13.1, 1.28, 0.5]]) {
+      this._bone.add(CYL8, hx, hy, hz, { sx: hr, sy: 1.1, sz: hr, rz: Math.PI / 2, ry: 0.1 });
+      W.add(BOX, hx, hy, hz, { sx: 0.06, sy: hr * 2.06, sz: hr * 2.06 });  // baling twine
+    }
+    W.add(CYL6, 17.2, 0.8, 12.2, { sx: 0.05, sy: 1.6, sz: 0.05, rz: 0.35 }); // leaning pitchfork
+    this._dirt.add(BOX, 17.4, 0.05, 13.4, { sx: 2.2, sy: 0.1, sz: 2.4 });    // trodden straw
+    this.obstacles.push({ x: 18.4, z: 13.1, r: 1.1 });
+
+    // === Lamp posts lighting the road out of the courtyard ===
+    for (const [lx, lz] of [[-3.6, -15.5], [3.6, -15.5], [-8.8, -14.6]]) {
+      const ly = gh(lx, lz);
+      I.add(CYL6, lx, ly + 1.5, lz, { sx: 0.09, sy: 3, sz: 0.09 });
+      I.add(CYL6, lx, ly + 3.02, lz, { sx: 0.3, sy: 0.06, sz: 0.3 });
+      I.add(CONE8, lx, ly + 3.3, lz, { sx: 0.34, sy: 0.35, sz: 0.34 });
+      G.add(BOX, lx, ly + 2.72, lz, { sx: 0.3, sy: 0.5, sz: 0.3 });
+      this.obstacles.push({ x: lx, z: lz, r: 0.3 });
+    }
+
+    // === Garden patches against the abbey's south wall (decorative, no collision) ===
+    for (const [gx, gz] of [[-18.4, -15.1], [-9.6, -15.1]]) {
+      this._dirt.add(BOX, gx, 0.07, gz, { sx: 3.6, sy: 0.14, sz: 1.3 });
+      for (const ex of [-1.9, 1.9]) S.add(BOX, gx + ex, 0.12, gz, { sx: 0.3, sy: 0.24, sz: 1.4 });
+      this._flowerBeds = this._flowerBeds || [];
+      this._flowerBeds.push({ x: gx, z: gz, y: 0.1, rx: 1.6, rz: 0.5 });
+    }
 
     // === Training dummies (west side, near trainer at (-12,2)) ===
     for (const [dx, dz, ry] of [[-16, 4, 0.3], [-18, 7, -0.4], [-16, 10, 0.9]]) {
@@ -447,6 +463,13 @@ export class World {
     R.add(gableRoofGeo(2.6, 0.9, 1.6), -4, 2.3, -8, { ry: Math.PI / 2 });
     W.add(CYL6, -4, 1.9, -8, { sx: 0.06, sy: 1.8, sz: 0.06, rz: Math.PI / 2 });
     W.add(BOX, -4, 1.1, -8, { s: 0.3 });                                   // bucket
+    // Rope off the winch, iron crank, spare bucket and a wet ring of stone.
+    this._bone.add(CYL6, -4, 1.56, -8, { sx: 0.035, sy: 0.72, sz: 0.035 });
+    I.add(CYL6, -3.02, 1.9, -8, { sx: 0.05, sy: 0.34, sz: 0.05, rz: Math.PI / 2 });
+    I.add(CYL6, -2.85, 1.72, -8, { sx: 0.04, sy: 0.38, sz: 0.04 });
+    W.add(CYL8, -2.86, 1.53, -8, { sx: 0.07, sy: 0.16, sz: 0.07, rz: Math.PI / 2 }); // handle grip
+    W.add(BOX, -5.2, 0.16, -8.9, { sx: 0.34, sy: 0.32, sz: 0.34, ry: 0.5 });         // spare bucket
+    S.add(CYL8, -4, 0.03, -8, { sx: 2.1, sy: 0.06, sz: 2.1 });                       // worn kerb
     this.obstacles.push({ x: -4, z: -8, r: 1.4 });
 
     // === Lamp posts (emissive heads; no extra point lights) ===
@@ -487,6 +510,228 @@ export class World {
     fenceLine(-21, -13, -21, 19);     // west
     fenceLine(21, -13, 21, 19);       // east
     fenceLine(-21, 19, 21, 19);       // south
+  }
+
+  // ------------------------------------------------- enterable buildings
+  // Movement is circle depenetration (Game.depenetrate), so a wall is a ROW of
+  // circles laid on the wall centreline. Spacing math, with player radius
+  // p=0.45, circle radius r and half wall thickness h: midway between two
+  // circles spaced s apart the player's centre can reach
+  //   y = sqrt((r+p)^2 - (s/2)^2)
+  // off the centreline. y > 0 means the row can never be walked through, and
+  // y > p - h keeps the body inside the wall volume so nothing pokes out the
+  // far side. Every (r, s, h) triple used below clears both, which is why the
+  // rows are wider spaced than a naive "overlap the circles" rule would give —
+  // that rule would need ~120 circles for these two footprints.
+  _wallObstacles(x0, z0, x1, z1, r, step, skipStart = false, skipEnd = false) {
+    const len = Math.hypot(x1 - x0, z1 - z0);
+    const n = Math.max(1, Math.ceil(len / step));
+    for (let i = skipStart ? 1 : 0; i <= (skipEnd ? n - 1 : n); i++) {
+      const t = i / n;
+      this.obstacles.push({ x: x0 + (x1 - x0) * t, z: z0 + (z1 - z0) * t, r });
+    }
+  }
+
+  // Terrain-following floor patch: the player's y is always groundHeight(), so
+  // a flat interior slab would either bury their feet or float. UVs are scaled
+  // to `tile` metres so the shared bucket texture keeps its real-world size.
+  _floorGeo(cx, cz, w, d, yOff = 0.05, tile = 2) {
+    const g = new THREE.PlaneGeometry(w, d, Math.ceil(w / 1.5), Math.ceil(d / 1.5));
+    g.rotateX(-Math.PI / 2);
+    g.translate(cx, 0, cz);
+    const pos = g.attributes.position;
+    for (let i = 0; i < pos.count; i++) {
+      pos.setY(i, groundHeight(pos.getX(i), pos.getZ(i)) + yOff);
+    }
+    const uv = g.attributes.uv;
+    for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * (w / tile), uv.getY(i) * (d / tile));
+    g.computeVertexNormals();
+    return g;
+  }
+
+  // === Dawnshire Abbey (-14,-21) — hall you can walk into ===
+  // 14x9 shell, 1.2 thick walls, 2.2x3.2 doorway on the courtyard (south) side,
+  // stone vault ceiling at y=5.6 (camera pulls in indoors, WoW-style).
+  _buildAbbey() {
+    const S = this._stone, W = this._wood, R = this._roof, I = this._iron;
+    const G = this._glow, C = this._cloth;
+    const gh = groundHeight;
+    const cx = -14, cz = -21;             // hall centre
+    const hw = 7, hd = 4.5, t = 1.2;      // half extents, wall thickness
+    const mx = hw - t / 2, mz = hd - t / 2;   // wall centrelines
+    const wy = 2.4, wh = 7.2;             // buried 1.2 into the slope, top at y=6
+    const dw = 1.1, dh = 3.2;             // doorway half-width, height
+
+    // --- shell: 4 wall runs with a gap, lintel over it, vault, floor ---
+    S.add(BOX, cx, wy, cz - mz, { sx: hw * 2, sy: wh, sz: t });                     // north
+    S.add(BOX, cx - (hw + dw) / 2, wy, cz + mz, { sx: hw - dw, sy: wh, sz: t });    // south-west
+    S.add(BOX, cx + (hw + dw) / 2, wy, cz + mz, { sx: hw - dw, sy: wh, sz: t });    // south-east
+    S.add(BOX, cx, (dh + 6) / 2, cz + mz, { sx: dw * 2, sy: 6 - dh, sz: t });       // lintel
+    S.add(BOX, cx - mx, wy, cz, { sx: t, sy: wh, sz: hd * 2 - t * 2 });             // west
+    S.add(BOX, cx + mx, wy, cz, { sx: t, sy: wh, sz: hd * 2 - t * 2 });             // east
+    S.add(BOX, cx, 5.85, cz, { sx: mx * 2, sy: 0.5, sz: mz * 2 });                  // vault
+    S.add(this._floorGeo(cx, cz, hw * 2 - t * 2, hd * 2 - t * 2, 0.05, 2), 0, 0, 0);
+    R.add(gableRoofGeo(15.5, 4.6, 10.5), cx, 6, cz);                                // steep blue roof
+    for (const bz of [-2.6, 0, 2.6]) {
+      W.add(BOX, cx, 5.4, cz + bz, { sx: 12.6, sy: 0.28, sz: 0.34 });               // ceiling beams
+    }
+    // Doorway jambs + the two leaves, standing open inside the nave.
+    for (const s of [-1, 1]) {
+      S.add(BOX, cx + s * (dw + 0.12), 1.6, cz + mz, { sx: 0.24, sy: 3.2, sz: t + 0.1 });
+      W.add(BOX, cx + s * 1.19, 1.55, cz + mz - t / 2 - 0.52,
+        { sx: 1.05, sy: 3, sz: 0.14, ry: s < 0 ? 1.745 : Math.PI - 1.745 });
+    }
+
+    // --- bell tower (solid) ---
+    S.add(BOX, -5.5, 5.5, -22, { sx: 3.4, sy: 11, sz: 3.4 });
+    R.add(CONE8, -5.5, 12.6, -22, { sx: 2.6, sy: 3.2, sz: 2.6, ry: Math.PI / 4 });
+    W.add(BOX, -5.5, 15.1, -22, { sx: 0.16, sy: 1.6, sz: 0.16 });           // cross post
+    W.add(BOX, -5.5, 15.35, -22, { sx: 0.9, sy: 0.16, sz: 0.16 });          // cross bar
+    for (const [dx, dz, ry] of [[0, 1.75, 0], [0, -1.75, Math.PI], [1.75, 0, Math.PI / 2], [-1.75, 0, -Math.PI / 2]]) {
+      I.add(BOX, -5.5 + dx, 9.6, -22 + dz, { sx: dx ? 0.1 : 1.5, sy: 2, sz: dz ? 0.1 : 1.5, ry });
+    }
+    G.add(CYL8, -5.5, 9.4, -22, { sx: 0.45, sy: 0.7, sz: 0.45 });           // bell glows warm
+
+    // --- entrance apron, windows, door torches (outside) ---
+    // A flat flagstone stoop rather than steps: the player's feet sit on
+    // groundHeight(), so anything raised at the doorway just clips through them.
+    S.add(this._floorGeo(cx, -15.6, 4.6, 2.4, 0.06, 2), 0, 0, 0);
+    for (const s of [-1, 1]) S.add(BOX, cx + s * 2.35, 0.12, -15.6, { sx: 0.3, sy: 0.24, sz: 2.4 });
+    for (const wx of [-18.5, -15.5, -12.5, -9.5]) {
+      G.add(BOX, wx, 3.4, -16.44, { sx: 1, sy: 1.6, sz: 0.12 });            // outside panes
+      G.add(BOX, wx, 3.4, -25.56, { sx: 1, sy: 1.6, sz: 0.12 });
+      G.add(BOX, wx, 3.4, cz + mz - t / 2 - 0.06, { sx: 0.9, sy: 1.5, sz: 0.1 });  // inside panes
+      G.add(BOX, wx, 3.4, cz - mz + t / 2 + 0.06, { sx: 0.9, sy: 1.5, sz: 0.1 });
+    }
+    G.add(CYL8, cx, 4.9, -16.44, { sx: 0.8, sy: 0.12, sz: 0.8, rx: Math.PI / 2 });  // rose window
+    this._addTorch(-15.8, 2.6, -16.2);
+    this._addTorch(-12.2, 2.6, -16.2);
+    this._addPointLight(cx, 3, -15.2, 0xffb060, 22, 15);
+
+    // --- interior: runner, altar, pews, shelf, hanging lanterns ---
+    C.add(this._floorGeo(cx, cz - 0.5, 2, 5.6, 0.08, 1.2), 0, 0, 0);        // red runner
+    const ay = gh(cx, -23.75);
+    S.add(BOX, cx, ay + 0.45, -23.75, { sx: 2.6, sy: 0.9, sz: 0.8 });       // altar block
+    C.add(BOX, cx, ay + 0.94, -23.75, { sx: 2.75, sy: 0.08, sz: 0.95 });    // altar cloth
+    G.add(SPHERE, cx, ay + 1.5, -24.05, { sx: 0.2, sy: 0.24, sz: 0.2 });    // reliquary glow
+    for (const s of [-1, 1]) {
+      W.add(CYL6, cx + s * 0.95, ay + 1.16, -23.75, { sx: 0.05, sy: 0.44, sz: 0.05 });
+      this._flameAt(cx + s * 0.95, ay + 1.5, -23.75, 0.24);                 // altar candles
+    }
+    for (const s of [-1, 1]) {                                              // pews on both walls
+      const px = cx + s * 5.35;
+      for (const pz of [cz + 1.4, cz - 1.4]) {
+        const py = gh(px, pz);
+        W.add(BOX, px, py + 0.46, pz, { sx: 0.55, sy: 0.12, sz: 2.4 });     // seat
+        W.add(BOX, px - s * 0.22, py + 0.78, pz, { sx: 0.1, sy: 0.6, sz: 2.4 }); // back
+        for (const lz of [-1, 1]) {
+          W.add(BOX, px, py + 0.2, pz + lz, { sx: 0.46, sy: 0.4, sz: 0.12 });
+        }
+      }
+    }
+    const sy0 = gh(-18.4, -23.8);
+    W.add(BOX, -18.4, sy0 + 0.95, -23.8, { sx: 1.8, sy: 1.9, sz: 0.45 });   // shelf carcass
+    for (const shy of [0.7, 1.3]) W.add(BOX, -18.4, sy0 + shy, -23.62, { sx: 1.7, sy: 0.06, sz: 0.5 });
+    for (const [bx2, by2] of [[-19.0, 0.92], [-18.7, 0.92], [-18.1, 1.52], [-17.8, 1.52]]) {
+      this._bone.add(BOX, bx2, sy0 + by2, -23.7, { sx: 0.12, sy: 0.34, sz: 0.3 });  // books
+    }
+    G.add(BOX, -17.7, sy0 + 1.72, -23.7, { sx: 0.1, sy: 0.18, sz: 0.1 });   // shelf candle
+    for (const lx of [cx - 2.6, cx + 2.6]) {                                // hanging lanterns
+      I.add(CYL6, lx, 4.9, cz, { sx: 0.04, sy: 0.9, sz: 0.04 });
+      I.add(BOX, lx, 4.4, cz, { sx: 0.36, sy: 0.1, sz: 0.36 });
+      G.add(BOX, lx, 4.12, cz, { sx: 0.26, sy: 0.44, sz: 0.26 });
+    }
+    this._addPointLight(cx, 2.6, cz - 1, 0xffc070, 15, 15);
+
+    // --- collision ring: solid walls, clear gap at the doorway ---
+    const CR = 1.2, CS = 2.6, FR = 0.9, FA = 1.85;   // ring r/step, flanker r/offset
+    this._wallObstacles(cx - mx, cz - mz, cx + mx, cz - mz, CR, CS);                  // north
+    this._wallObstacles(cx - mx, cz - mz, cx - mx, cz + mz, CR, CS, true, true);      // west
+    this._wallObstacles(cx + mx, cz - mz, cx + mx, cz + mz, CR, CS, true, true);      // east
+    this._wallObstacles(cx - mx, cz + mz, cx - FA, cz + mz, CR, CS, false, true);     // south-west
+    this._wallObstacles(cx + mx, cz + mz, cx + FA, cz + mz, CR, CS, false, true);     // south-east
+    for (const s of [-1, 1]) this.obstacles.push({ x: cx + s * FA, z: cz + mz, r: FR });
+    this.obstacles.push({ x: -5.5, z: -22, r: 2.7 });                                 // bell tower
+  }
+
+  // === Hearthstone Inn (16.5,-6) — hut you can walk into ===
+  // 7x6 shell (widened from 6x5 so the interior is usable), 0.7 thick walls,
+  // 1.5x2.4 doorway on the courtyard (west) side, ceiling at y=3.7.
+  _buildInn() {
+    const S = this._stone, W = this._wood, R = this._roof, I = this._iron;
+    const G = this._glow, C = this._cloth;
+    const cx = 16.5, cz = -6;
+    const hw = 3.5, hd = 3, t = 0.7;
+    const mx = hw - t / 2, mz = hd - t / 2;
+    const wy = 1.8, wh = 4.4;             // buried 0.4, top at y=4
+    const dw = 1, dh = 2.4;               // doorway half-width, height
+
+    // --- shell ---
+    S.add(BOX, cx, wy, cz - mz, { sx: hw * 2, sy: wh, sz: t });                     // north
+    S.add(BOX, cx, wy, cz + mz, { sx: hw * 2, sy: wh, sz: t });                     // south
+    S.add(BOX, cx + mx, wy, cz, { sx: t, sy: wh, sz: hd * 2 - t * 2 });             // east
+    for (const s of [-1, 1]) {                                                      // west, split
+      S.add(BOX, cx - mx, wy, cz + s * (hd - t + dw) / 2, { sx: t, sy: wh, sz: hd - t - dw });
+    }
+    S.add(BOX, cx - mx, (dh + 4) / 2, cz, { sx: t, sy: 4 - dh, sz: dw * 2 });       // lintel
+    S.add(BOX, cx, 3.85, cz, { sx: mx * 2, sy: 0.3, sz: mz * 2 });                  // ceiling
+    W.add(this._floorGeo(cx, cz, hw * 2 - t * 2, hd * 2 - t * 2, 0.05, 1.5), 0, 0, 0);
+    for (const bz of [-1.5, 1.5]) W.add(BOX, cx, 3.55, cz + bz, { sx: 5.8, sy: 0.22, sz: 0.26 });
+    R.add(gableRoofGeo(8, 2.6, 7), cx, 4, cz);
+    S.add(BOX, 19, 5.4, -7.6, { sx: 0.9, sy: 2.8, sz: 0.9 });                       // chimney
+    // Doorway jambs + a leaf standing open inside.
+    for (const s of [-1, 1]) W.add(BOX, cx - mx, 1.2, cz + s * (dw + 0.1), { sx: t + 0.08, sy: dh, sz: 0.2 });
+    // Double doors thrown open OUTWARD — the room is too small to park them inside.
+    for (const s of [-1, 1]) {
+      W.add(BOX, cx - hw - 0.47, 1.2, cz + s * (dw + 0.17), { sx: 0.12, sy: dh, sz: dw, ry: s * -1.92 });
+    }
+
+    // --- windows, hanging sign ---
+    G.add(BOX, cx - hw - 0.06, 2, cz - 1.9, { sx: 0.12, sy: 0.9, sz: 0.9 });
+    G.add(BOX, cx - hw - 0.06, 2, cz + 1.9, { sx: 0.12, sy: 0.9, sz: 0.9 });
+    G.add(BOX, cx - mx + t / 2 + 0.05, 2, cz - 1.9, { sx: 0.1, sy: 0.8, sz: 0.8 });
+    G.add(BOX, cx - mx + t / 2 + 0.05, 2, cz + 1.9, { sx: 0.1, sy: 0.8, sz: 0.8 });
+    G.add(BOX, cx, 2, cz + hd + 0.06, { sx: 1, sy: 0.9, sz: 0.12 });
+    I.add(BOX, cx - hw - 0.45, 3.2, cz, { sx: 1, sy: 0.09, sz: 0.09 });             // sign bracket
+    for (const s of [-1, 1]) I.add(CYL6, cx - hw - 0.75 + s * 0.25, 2.95, cz, { sx: 0.03, sy: 0.42, sz: 0.03 });
+    W.add(BOX, cx - hw - 0.75, 2.55, cz, { sx: 0.08, sy: 0.66, sz: 0.9 });          // hanging sign
+    G.add(BOX, cx - hw - 0.79, 2.55, cz, { sx: 0.03, sy: 0.3, sz: 0.3 });           // painted hearth
+
+    // --- interior: hearth, table, stools, shelf, cot, barrels, lantern ---
+    S.add(BOX, 19, 0.7, -7.5, { sx: 0.7, sy: 1.4, sz: 2 });                         // hearth mass
+    S.add(BOX, 18.95, 1.55, -7.5, { sx: 0.9, sy: 0.16, sz: 2.3 });                  // mantle
+    I.add(BOX, 18.63, 0.5, -7.5, { sx: 0.06, sy: 0.85, sz: 1.15 });                 // firebox
+    this._flameAt(18.85, 0.5, -7.5, 0.7, { color: 0xff9a3a, intensity: 11, distance: 10 });
+    W.add(CYL8, 17.8, 0.92, -6.8, { sx: 0.78, sy: 0.1, sz: 0.78 });                 // table top
+    W.add(CYL6, 17.8, 0.44, -6.8, { sx: 0.14, sy: 0.88, sz: 0.14 });                // table post
+    W.add(CYL8, 17.8, 0.06, -6.8, { sx: 0.5, sy: 0.12, sz: 0.5 });                  // table foot
+    for (const [mx2, mz2] of [[17.55, -6.6], [18.05, -7.0]]) {
+      this._bone.add(CYL6, mx2, 1.06, mz2, { sx: 0.1, sy: 0.18, sz: 0.1 });         // mugs
+    }
+    for (const [sx2, sz2] of [[17.0, -6.55], [18.45, -6.05]]) {
+      W.add(CYL8, sx2, 0.27, sz2, { sx: 0.26, sy: 0.54, sz: 0.26 });                // stools
+    }
+    for (const shy of [1.15, 1.65]) W.add(BOX, 16.2, shy, -8.05, { sx: 2.2, sy: 0.09, sz: 0.4 });
+    for (const [bx2, by2] of [[15.5, 1.32], [15.8, 1.32], [16.7, 1.82], [16.95, 1.82]]) {
+      this._bone.add(CYL6, bx2, by2, -8.02, { sx: 0.08, sy: 0.26, sz: 0.08 });      // bottles
+    }
+    W.add(BOX, 15.4, 0.32, -4.1, { sx: 2, sy: 0.28, sz: 0.85 });                    // cot frame
+    C.add(BOX, 15.4, 0.52, -4.1, { sx: 1.9, sy: 0.16, sz: 0.8 });                   // blanket
+    this._bone.add(BOX, 14.6, 0.58, -4.1, { sx: 0.34, sy: 0.2, sz: 0.5 });          // pillow
+    W.add(CYL8, 14.35, 0.44, -7.85, { sx: 0.4, sy: 0.88, sz: 0.4 });                // barrel
+    I.add(CYL8, 14.35, 0.72, -7.85, { sx: 0.43, sy: 0.08, sz: 0.43 });
+    W.add(BOX, 14.4, 1.15, -7.8, { sx: 0.55, sy: 0.55, sz: 0.55, ry: 0.4 });        // crate
+    I.add(CYL6, cx, 3.3, cz, { sx: 0.04, sy: 0.5, sz: 0.04 });                      // lantern
+    I.add(BOX, cx, 3.0, cz, { sx: 0.34, sy: 0.09, sz: 0.34 });
+    G.add(BOX, cx, 2.76, cz, { sx: 0.24, sy: 0.4, sz: 0.24 });
+
+    // --- collision ring ---
+    const CR = 0.8, CS = 1.8, FR = 0.8, FA = 1.7;   // ring r/step, flanker r/offset
+    this._wallObstacles(cx - mx, cz - mz, cx + mx, cz - mz, CR, CS);                 // north
+    this._wallObstacles(cx - mx, cz + mz, cx + mx, cz + mz, CR, CS);                 // south
+    this._wallObstacles(cx + mx, cz - mz, cx + mx, cz + mz, CR, CS, true, true);     // east
+    for (const s of [-1, 1]) this.obstacles.push({ x: cx - mx, z: cz + s * FA, r: FR });
+    this.obstacles.push({ x: 17.8, z: -6.8, r: 0.7 });                              // the table
   }
 
   _addTorch(x, y, z) {
@@ -701,7 +946,7 @@ export class World {
   // Placement guard: keeps props off roads, creek, spawn circles, clearings.
   _clearForProp(x, z, { path = 6, creek = 6, spawnPad = 2 } = {}) {
     if (Math.abs(x) > 168) return false;
-    if (x > -27 && x < 27 && z > -19 && z < 25) return false;                 // courtyard
+    if (x > -27 && x < 27 && z > -29 && z < 25) return false;                 // courtyard + abbey
     if (Math.abs(x) < 16 && z > GATE_Z - 14 && z < GATE_Z + 14) return false; // gate area
     if (Math.hypot(x - BURROW.x, z - BURROW.z) < 10.5) return false;          // burrow mound
     if (Math.hypot(x - KEEP.x, z - KEEP.z) < 17.5) return false;              // keep walls
@@ -814,7 +1059,7 @@ export class World {
     this._scatterInstanced(tuft, grassMat, 3400, {
       zMin: -234, zMax: -16, scale: [0.7, 1.5],
       place: (x, z) =>
-        !(x > -25 && x < 25 && z > -17 && z < 23) &&
+        !(x > -25 && x < 25 && z > -27 && z < 23) &&
         pathDist(x, z) > 3.5 && creekDist(x, z) > 4 &&
         Math.hypot(x - BURROW.x, z - BURROW.z) > 8,
       color: (col) => col.setHSL(0.26 + Math.random() * 0.05, 0.5, 0.26 + Math.random() * 0.14),
@@ -835,12 +1080,12 @@ export class World {
     this._scatterInstanced(flowerGeo, flowerMat, 280, {
       zMin: -230, zMax: -18, scale: [0.7, 1.3],
       place: (x, z) =>
-        !(x > -25 && x < 25 && z > -17 && z < 23) &&
+        !(x > -25 && x < 25 && z > -27 && z < 23) &&
         pathDist(x, z) > 4 && creekDist(x, z) > 4.5,
       color: (col) => col.setHSL(flowerHues[(Math.random() * flowerHues.length) | 0], 0.75, 0.6),
     });
     // Dense flowers in the beds (scattered anywhere, then repositioned below).
-    const bedIm = this._scatterInstanced(flowerGeo, flowerMat, 60, {
+    const bedIm = this._scatterInstanced(flowerGeo, flowerMat, 104, {
       zMin: 0, zMax: 0, scale: [0.6, 1.1],
       place: () => true,
       color: (col) => col.setHSL(flowerHues[(Math.random() * flowerHues.length) | 0], 0.8, 0.62),
@@ -849,8 +1094,9 @@ export class World {
     const dummy = new THREE.Object3D();
     for (let i = 0; i < bedIm.count; i++) {
       const bed = beds[i % beds.length];
-      const x = bed.x + rand(-1.8, 1.8), z = bed.z + rand(-0.6, 0.6);
-      dummy.position.set(x, 0.28, z);
+      const x = bed.x + rand(-1, 1) * (bed.rx || 1.8);
+      const z = bed.z + rand(-1, 1) * (bed.rz || 0.6);
+      dummy.position.set(x, bed.y || 0.28, z);
       dummy.rotation.set(0, rand(0, Math.PI * 2), 0);
       dummy.scale.setScalar(rand(0.6, 1.1));
       dummy.updateMatrix();
@@ -945,13 +1191,20 @@ export class World {
       this.group.add(mesh);
       if (collide) this.colliders.push(mesh);
     };
-    add(this._stone.build(flat(0xffffff, { map: stoneTexture() })), true);
-    add(this._wood.build(flat(0xffffff, { map: woodTexture() })));
+    // Repeat wrapping so the terrain-following interior floors can tile their
+    // UVs; every other geometry in these buckets stays inside 0..1 either way.
+    const stoneTex = stoneTexture(), woodTex = woodTexture();
+    stoneTex.wrapS = stoneTex.wrapT = THREE.RepeatWrapping;
+    woodTex.wrapS = woodTex.wrapT = THREE.RepeatWrapping;
+    add(this._stone.build(flat(0xffffff, { map: stoneTex })), true);
+    add(this._wood.build(flat(0xffffff, { map: woodTex })));
     add(this._roof.build(flat(0xffffff, { map: roofTexture() })), true);
     add(this._iron.build(flat(0x3a3f46, { metalness: 0.55, roughness: 0.55 })));
     add(this._cloth.build(new THREE.MeshToonMaterial({ map: stripedTexture(), side: THREE.DoubleSide })));
     add(this._glow.build(new THREE.MeshStandardMaterial({
-      color: 0x201510, emissive: 0xffa040, emissiveIntensity: 1.8,
+      // 1.1: warm and readable indoors without blowing out to white — the
+      // interior lanterns sit much closer to the camera than the lamp posts.
+      color: 0x201510, emissive: 0xffa040, emissiveIntensity: 1.1,
     })), false);
     add(this._bone.build(toon(0xd8d0c0)));
     add(this._dirt.build(flat(0x4a3826)));

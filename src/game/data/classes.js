@@ -1,4 +1,4 @@
-// Classes, spells, talents — classic trio.
+// Classes, spells, talents — classic four.
 
 export const CLASSES = {
   warrior: {
@@ -10,6 +10,7 @@ export const CLASSES = {
     baseStats: { str: 12, agi: 8, int: 4, sta: 11, spi: 5 },
     hpPerSta: 10,
     baseHp: 60,
+    starterWeapon: 'wornSword',
   },
   mage: {
     id: 'mage',
@@ -20,6 +21,7 @@ export const CLASSES = {
     baseStats: { str: 4, agi: 6, int: 13, sta: 7, spi: 10 },
     hpPerSta: 10,
     baseHp: 45,
+    starterWeapon: 'wornStaff',
   },
   priest: {
     id: 'priest',
@@ -30,6 +32,22 @@ export const CLASSES = {
     baseStats: { str: 5, agi: 6, int: 11, sta: 8, spi: 12 },
     hpPerSta: 10,
     baseHp: 50,
+    starterWeapon: 'wornMace',
+  },
+  ranger: {
+    id: 'ranger',
+    name: 'Ranger',
+    // Mechanically mana (same pool, same spirit regen) — only the label differs.
+    resource: 'mana',
+    resourceLabel: 'Focus',
+    color: '#abd473',
+    desc: 'A hunter of the wilds. Strikes from afar with a bow, and never walks alone.',
+    baseStats: { str: 7, agi: 12, int: 6, sta: 9, spi: 7 },
+    hpPerSta: 10,
+    baseHp: 52,
+    // A wolf pup follows this class (see src/game/entities/Pet.js).
+    pet: { model: 'wolf', tint: 0x9aa88a, scale: 0.6, name: 'Wolf Pup' },
+    starterWeapon: 'huntingBow',
   },
 };
 
@@ -128,6 +146,32 @@ export const SPELLS = {
     desc: 'Shields the caster, absorbing damage for 20s.',
     shield: { base: 50, intScale: 1.5, duration: 20 },
   },
+  // Ranger. `ranged: true` on a weapon-damage spell routes it through the arrow
+  // path: one attack-table roll at cast, damage on projectile arrival.
+  arrowShot: {
+    id: 'arrowShot', name: 'Arrow Shot', class: 'ranger', level: 1, icon: '🏹',
+    type: 'instant', cost: 12, cooldown: 0, range: 25, minRange: 6, ranged: true,
+    desc: 'A snap shot dealing 120% weapon damage.',
+    damage: { mult: 1.2, school: 'physical' },
+  },
+  serpentSting: {
+    id: 'serpentSting', name: 'Serpent Sting', class: 'ranger', level: 2, icon: '🐍',
+    type: 'dot', cost: 20, cooldown: 0, range: 25, minRange: 6, ranged: true,
+    desc: 'Venom courses through the target for 110% weapon damage over 12s.',
+    dot: { mult: 1.1, ticks: 4, interval: 3, school: 'shadow' },
+  },
+  concussiveShot: {
+    id: 'concussiveShot', name: 'Concussive Shot', class: 'ranger', level: 4, icon: '💥',
+    type: 'instant', cost: 18, cooldown: 12, range: 25, minRange: 6, ranged: true,
+    desc: 'A dazing shot dealing 60% weapon damage and stunning the target for 1.5s.',
+    damage: { mult: 0.6, school: 'physical' }, stun: 1.5,
+  },
+  mendPet: {
+    id: 'mendPet', name: 'Mend Pet', class: 'ranger', level: 6, icon: '🐾',
+    type: 'heal', cost: 30, cooldown: 10, range: 0, selfTarget: true, petTarget: true,
+    desc: 'Tends your companion\'s wounds.',
+    heal: { base: 45, intScale: 1.0 },
+  },
 };
 
 export function spellsForClass(classId) {
@@ -166,14 +210,23 @@ export const TALENTS = {
     { tier: 3, id: 'p_serendipity', name: 'Serendipity', desc: 'Heal casts 0.4s faster.', apply: (s) => { s.healHaste += 0.4; } },
     { tier: 3, id: 'p_guardian', name: 'Guardian Spirit', desc: 'Power Word: Shield absorbs +40%.', apply: (s) => { s.shieldMult += 0.4; } },
   ],
+  ranger: [
+    { tier: 1, id: 'r_leadShot', name: 'Lead Shot', desc: 'Arrow Shot deals +15% damage.', apply: (s) => { s.arrowShotMult += 0.15; } },
+    { tier: 1, id: 'r_reflexes', name: 'Lightning Reflexes', desc: '+10% Agility.', apply: (s) => { s.agiMult += 0.1; } },
+    { tier: 2, id: 'r_deadlyAim', name: 'Deadly Aim', desc: '+5% critical chance.', apply: (s) => { s.crit += 0.05; } },
+    { tier: 2, id: 'r_packLeader', name: 'Pack Leader', desc: 'Your pet deals +20% damage.', apply: (s) => { s.petDamageMult += 0.2; } },
+    { tier: 3, id: 'r_quiver', name: 'Quiver', desc: 'Ranged attacks swing 0.3s faster.', apply: (s) => { s.rangedHaste += 0.3; } },
+    { tier: 3, id: 'r_viper', name: 'Improved Serpent Sting', desc: 'Serpent Sting ticks +1 time.', apply: (s) => { s.serpentTicks += 1; } },
+  ],
 };
 
 export function baseTalentState() {
   return {
-    staMult: 0, intMult: 0, spiMult: 0, crit: 0.05, dodge: 0.03,
+    staMult: 0, intMult: 0, spiMult: 0, agiMult: 0, crit: 0.05, dodge: 0.03,
     deepWounds: false, juggernaut: false, heroicSlashMult: 0,
     frostNovaBonus: 0, fireMult: 0, clearcast: 0, fireboltHaste: 0, blinkShield: 0,
     smiteCostMult: 1, healMult: 0, swpTicks: 0, healHaste: 0, shieldMult: 0,
+    arrowShotMult: 0, petDamageMult: 0, rangedHaste: 0, serpentTicks: 0,
   };
 }
 

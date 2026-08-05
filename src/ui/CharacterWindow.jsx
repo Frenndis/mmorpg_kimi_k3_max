@@ -1,9 +1,9 @@
 import { useState } from 'react'
 import { useStore } from '../state/store.js'
 import { getGame } from '../game/Game.js'
-import { Panel } from './primitives.jsx'
+import { Panel, Money } from './primitives.jsx'
 import ItemTooltip from './ItemTooltip.jsx'
-import { formatMoney, itemIcon, rarityColor, slotName } from './util.js'
+import { itemIcon, rarityColor, slotName } from './util.js'
 
 // Roughly body-shaped arrangement for the paper-doll.
 const DOLL_LAYOUT = [
@@ -80,7 +80,7 @@ export default function CharacterWindow() {
             <div className="stat-line">Spirit: {st.spi}</div>
             <div className="stat-line">Armor: {player.armor}</div>
             <div className="stat-line">Crit: {(player.crit * 100).toFixed(1)}%</div>
-            <div className="stat-line char-money">Coin: {formatMoney(player.money)}</div>
+            <div className="stat-line char-money">Coin: <Money value={player.money} /></div>
           </div>
         </div>
       </Panel>

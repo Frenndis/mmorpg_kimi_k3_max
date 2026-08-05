@@ -65,7 +65,9 @@ export default function CharacterSelect({ onEnter }) {
                 <span>STA {c.baseStats.sta}</span>
                 <span>SPI {c.baseStats.spi}</span>
               </div>
-              <div className="cs-class-resource">{c.resource === 'rage' ? 'Uses Rage' : 'Uses Mana'}</div>
+              <div className="cs-class-resource">
+                Uses {c.resource === 'rage' ? 'Rage' : c.resourceLabel || 'Mana'}
+              </div>
             </button>
           ))}
         </div>

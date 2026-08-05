@@ -1,8 +1,11 @@
 // Tiny "headless UI" primitives reused by all windows for a consistent look.
+import { moneyParts } from './util.js'
 
-export function Panel({ title, onClose, className = '', style, children }) {
+// React 19: function components accept `ref` as a plain prop, no forwardRef
+// needed. LootWindow uses this to measure the panel for cursor-position clamping.
+export function Panel({ title, onClose, className = '', style, children, ref }) {
   return (
-    <div className={`panel ${className}`} style={style}>
+    <div ref={ref} className={`panel ${className}`} style={style}>
       {(title || onClose) && (
         <div className="panel-header">
           <span className="panel-title">{title}</span>
@@ -31,5 +34,23 @@ export function GameButton({ className = '', children, ...rest }) {
     <button type="button" className={`game-button ${className}`} {...rest}>
       {children}
     </button>
+  )
+}
+
+// WoW-style gold/silver/copper display with colored coin dots. `value` is
+// copper (integer). Use this anywhere money renders as JSX; use formatMoney()
+// from util.js for plain-text spots (tooltips, chat lines).
+const COIN_COLORS = { g: '#ffd700', s: '#c0c0c0', c: '#b87333' }
+
+export function Money({ value, className = '' }) {
+  return (
+    <span className={`money ${className}`}>
+      {moneyParts(value).map((p) => (
+        <span className="money-part" key={p.unit}>
+          <span className="money-dot" style={{ background: COIN_COLORS[p.unit] }} />
+          {p.amount}{p.unit}
+        </span>
+      ))}
+    </span>
   )
 }

@@ -2,14 +2,25 @@
 import { RARITY } from '../game/data/items.js'
 
 // Money is stored in copper: 100c = 1s, 100s = 1g.
-export function formatMoney(copper) {
+// Split into WoW-style denominations, omitting LEADING zero denominations
+// (38 -> just copper; 105 -> silver+copper) but always keeping copper as the
+// trailing unit so the amount is never silently dropped. Shared by
+// formatMoney() (plain text, tooltips) and <Money/> (primitives.jsx, colored
+// coin dots) so both stay in sync.
+export function moneyParts(copper) {
   const c = Math.max(0, Math.floor(copper || 0))
   const g = Math.floor(c / 10000)
   const s = Math.floor((c % 10000) / 100)
   const rest = c % 100
-  if (g > 0) return `${g}g ${s}s`
-  if (s > 0) return `${s}s ${rest}c`
-  return `${rest}c`
+  const parts = []
+  if (g > 0) parts.push({ unit: 'g', amount: g })
+  if (s > 0 || g > 0) parts.push({ unit: 's', amount: s })
+  parts.push({ unit: 'c', amount: rest })
+  return parts
+}
+
+export function formatMoney(copper) {
+  return moneyParts(copper).map((p) => `${p.amount}${p.unit}`).join(' ')
 }
 
 const ICON_RULES = [

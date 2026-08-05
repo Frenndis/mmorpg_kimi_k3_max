@@ -8,6 +8,7 @@ import { World } from './world/World.js';
 import { Player } from './entities/Player.js';
 import { Mob } from './entities/Mob.js';
 import { NPC } from './entities/NPC.js';
+import { Pet } from './entities/Pet.js';
 import { RemotePlayer } from './entities/RemotePlayer.js';
 import { FloatingText } from './systems/FloatingText.js';
 import { SpellFX } from './systems/SpellFX.js';
@@ -38,6 +39,7 @@ export class Game {
     this.autoAttack = false;
     this.questState = {}; // qid -> { status: 'active'|'completed', progress: [] }
     this.net = null;
+    this.pet = null;    // local-only companion (Ranger); never synced to peers
     this._lastSync = 0;
     this._lastMoveSend = 0;
     this._zone = null;
@@ -55,6 +57,8 @@ export class Game {
     this.floatingText = new FloatingText(this.engine.scene, this.engine.camera);
     this.spellFX = new SpellFX(this.engine.scene);
     this._player = new Player(this, name, cls);
+    // Classes that come with a companion get it here (see CLASSES[cls].pet).
+    if (this._player.classDef.pet) this.pet = new Pet(this, this._player);
 
     // Spawn mobs.
     SPAWN_AREAS.forEach((area, areaIndex) => {
@@ -587,7 +591,10 @@ export class Game {
       mob.lootItems = null;
       return;
     }
-    useStore.setState({ loot: { mobId: mob.id, items: mob.lootItems } });
+    // WoW-style: the loot window opens under the cursor. `mouseX/mouseY` is
+    // the last known cursor position, so keyboard-triggered loot (interactNearest,
+    // bound to G) opens at wherever the mouse last was, same as a click.
+    useStore.setState({ loot: { mobId: mob.id, items: mob.lootItems, x: this.input.mouseX, y: this.input.mouseY } });
     if (this.net?.connected) this.net.sendLoot(mob.id);
     this.audio.play('loot');
   }
@@ -611,7 +618,9 @@ export class Game {
       mob.lootItems = null;
       useStore.setState({ loot: null });
     } else {
-      useStore.setState({ loot: { mobId: mob.id, items: [...mob.lootItems] } });
+      // Keep the window pinned where it opened — don't re-anchor to a
+      // possibly-moved cursor just because an item was taken.
+      useStore.setState({ loot: { mobId: mob.id, items: [...mob.lootItems], x: s.loot.x, y: s.loot.y } });
     }
     this.syncStore(true);
   }
@@ -625,7 +634,7 @@ export class Game {
 
   // ---------- vendor ----------
   vendorStock() {
-    return ['breadLoaf', 'springWater', 'healthPotion', 'manaPotion', 'footmanSword', 'acolyteStaff', 'lightMace', 'paddedVest', 'paddedLegs', 'paddedBoots']
+    return ['breadLoaf', 'springWater', 'healthPotion', 'manaPotion', 'footmanSword', 'acolyteStaff', 'lightMace', 'longbow', 'paddedVest', 'paddedLegs', 'paddedBoots']
       .map((id) => ITEM_TEMPLATES[id]);
   }
 
@@ -690,6 +699,7 @@ export class Game {
 
   releaseSpirit() {
     this.player.respawn();
+    this.pet?.onOwnerRespawn(); // the companion comes back with you, at full health
     this.toastOnce('You awaken at the abbey.', 'info');
     this.syncStore(true);
   }
@@ -889,6 +899,7 @@ export class Game {
     if (look.wheel) this.cameraRig.zoom(look.wheel);
 
     p.update(dt, t);
+    this.pet?.update(dt, t);
     for (const mob of this.mobs.values()) mob.update(dt, t);
     for (const npc of this.npcs.values()) npc.update(dt, t);
     for (const rp of this.remotePlayers.values()) rp.update(dt, t);
