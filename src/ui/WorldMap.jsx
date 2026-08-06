@@ -1,26 +1,56 @@
-// WoW-style world map (M key). Terrain comes from the shared cached painter
-// (mapTerrain.js) — true north up, matching the minimap exactly.
-// Overlays: player arrow, other players, NPCs, numbered pulsing markers for
-// active quest objectives.
+// Full atlas opened with M. The center chart is geographically exact; the
+// surrounding UI borrows the information hierarchy of MMO world maps without
+// hiding Emberfall's own illustrated, procedural identity.
 
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useStore } from '../state/store.js'
 import { getGame } from '../game/Game.js'
 import { worldMapCanvas, worldToMapPx, MAP } from './mapTerrain.js'
 import { NPCS } from '../game/data/quests.js'
 import { CLASSES } from '../game/data/classes.js'
-import { Panel } from './primitives.jsx'
+
+const EMPTY_META = { x: 0, z: 0, markers: [], objectives: [] }
+
+function dedupeObjectives(markers) {
+  const seen = new Set()
+  const rows = []
+  for (const marker of markers) {
+    const key = `${marker.n}:${marker.label}:${marker.turnIn ? 'turn' : 'objective'}`
+    if (seen.has(key)) continue
+    seen.add(key)
+    rows.push(marker)
+  }
+  return rows
+}
+
+function diamond(ctx, x, y, radius, fill, stroke = '#2b2117') {
+  ctx.beginPath()
+  ctx.moveTo(x, y - radius)
+  ctx.lineTo(x + radius, y)
+  ctx.lineTo(x, y + radius)
+  ctx.lineTo(x - radius, y)
+  ctx.closePath()
+  ctx.fillStyle = fill
+  ctx.fill()
+  ctx.strokeStyle = stroke
+  ctx.lineWidth = 1
+  ctx.stroke()
+}
 
 export default function WorldMap() {
   const open = useStore((s) => s.windows.map)
+  const zoneName = useStore((s) => s.zoneName)
+  const playerLevel = useStore((s) => s.player?.level || 1)
   const canvasRef = useRef(null)
-  const stateRef = useRef({ markers: [], t: 0 })
+  const liveRef = useRef({ markers: [] })
+  const [meta, setMeta] = useState(EMPTY_META)
 
   useEffect(() => {
     if (!open) return
     const base = worldMapCanvas()
     let raf
-    let last = 0
+    let lastRefresh = -Infinity
+
     const draw = (ts) => {
       raf = requestAnimationFrame(draw)
       const canvas = canvasRef.current
@@ -28,76 +58,172 @@ export default function WorldMap() {
       if (!canvas || !game?.player) return
       const ctx = canvas.getContext('2d')
       ctx.drawImage(base, 0, 0)
-      const pulse = 1 + Math.sin(ts / 300) * 0.25
 
-      // Refresh quest markers at 2Hz.
-      if (ts - last > 500) {
-        last = ts
-        stateRef.current.markers = game.getQuestMarkers()
+      if (ts - lastRefresh > 600) {
+        lastRefresh = ts
+        const markers = game.getQuestMarkers()
+        liveRef.current.markers = markers
+        setMeta({
+          x: Math.round(game.player.pos.x),
+          z: Math.round(game.player.pos.z),
+          markers,
+          objectives: dedupeObjectives(markers),
+        })
       }
 
-      // NPCs: gold dots.
+      // NPC waypoints: compact amber diamonds instead of a field of identical
+      // dots, keeping the settlement symbols and quest markers dominant.
       for (const npc of Object.values(NPCS)) {
         const [x, y] = worldToMapPx(npc.pos[0], npc.pos[2])
-        ctx.fillStyle = '#ffd100'
-        ctx.beginPath(); ctx.arc(x, y, 2.5, 0, Math.PI * 2); ctx.fill()
+        diamond(ctx, x, y, 2.7, '#e9bd55')
       }
 
-      // Other players: class-colored dots.
-      for (const rp of game.remotePlayers.values()) {
-        const [x, y] = worldToMapPx(rp.pos.x, rp.pos.z)
-        ctx.fillStyle = CLASSES[rp.cls]?.color || '#fff'
-        ctx.beginPath(); ctx.arc(x, y, 3.5, 0, Math.PI * 2); ctx.fill()
-        ctx.strokeStyle = '#000'; ctx.lineWidth = 1; ctx.stroke()
+      // Other players retain their class identity.
+      for (const remote of game.remotePlayers.values()) {
+        const [x, y] = worldToMapPx(remote.pos.x, remote.pos.z)
+        ctx.save()
+        ctx.shadowColor = CLASSES[remote.cls]?.color || '#fff'
+        ctx.shadowBlur = 5
+        ctx.fillStyle = CLASSES[remote.cls]?.color || '#fff'
+        ctx.beginPath(); ctx.arc(x, y, 3.3, 0, Math.PI * 2); ctx.fill()
+        ctx.strokeStyle = '#20170f'; ctx.lineWidth = 1.2; ctx.stroke()
+        ctx.restore()
       }
 
-      // Quest objective markers: pulsing numbered circles.
+      // Active objectives pulse softly but remain readable against green,
+      // stone, water and Emberwild palettes.
+      const pulse = 1 + Math.sin(ts / 340) * 0.12
       ctx.textAlign = 'center'
       ctx.textBaseline = 'middle'
-      for (const m of stateRef.current.markers) {
-        const [x, y] = worldToMapPx(m.x, m.z)
-        ctx.beginPath()
-        ctx.arc(x, y, (m.turnIn ? 7 : 6) * pulse, 0, Math.PI * 2)
-        ctx.fillStyle = m.turnIn ? 'rgba(255,210,60,0.95)' : 'rgba(255,210,60,0.85)'
+      for (const marker of liveRef.current.markers) {
+        const [x, y] = worldToMapPx(marker.x, marker.z)
+        const radius = (marker.turnIn ? 7 : 6.2) * pulse
+        ctx.save()
+        ctx.shadowColor = 'rgba(255,202,63,0.9)'
+        ctx.shadowBlur = 7
+        ctx.beginPath(); ctx.arc(x, y, radius, 0, Math.PI * 2)
+        ctx.fillStyle = marker.turnIn ? '#ffe07a' : '#f2b93f'
         ctx.fill()
-        ctx.strokeStyle = '#4a3600'; ctx.lineWidth = 1.5; ctx.stroke()
-        ctx.fillStyle = '#3a2a00'
-        ctx.font = `bold ${m.turnIn ? 11 : 9}px Georgia, serif`
-        ctx.fillText(m.turnIn ? '?' : String(m.n), x, y + 0.5)
+        ctx.shadowBlur = 0
+        ctx.strokeStyle = '#4b3212'; ctx.lineWidth = 1.4; ctx.stroke()
+        ctx.fillStyle = '#35230e'
+        ctx.font = `bold ${marker.turnIn ? 10 : 9}px Georgia, serif`
+        ctx.fillText(marker.turnIn ? '?' : String(marker.n), x, y + 0.3)
+        ctx.restore()
       }
 
-      // Player arrow (map coords: north-up => rotate by PI - ry).
-      const p = game.player
-      const [px, py] = worldToMapPx(p.pos.x, p.pos.z)
+      // Player arrow: white enamel with a cool center, deliberately distinct
+      // from every gold quest/NPC symbol.
+      const player = game.player
+      const [px, py] = worldToMapPx(player.pos.x, player.pos.z)
       ctx.save()
       ctx.translate(px, py)
-      ctx.rotate(Math.PI - p.group.rotation.y)
-      ctx.fillStyle = '#ffffff'
-      ctx.strokeStyle = '#000'
-      ctx.lineWidth = 1.5
+      ctx.rotate(Math.PI - player.group.rotation.y)
+      ctx.shadowColor = 'rgba(98,219,232,0.95)'
+      ctx.shadowBlur = 6
+      ctx.fillStyle = '#f4fbf5'
+      ctx.strokeStyle = '#203338'
+      ctx.lineWidth = 1.4
       ctx.beginPath()
-      ctx.moveTo(0, -8); ctx.lineTo(5.5, 6); ctx.lineTo(0, 3); ctx.lineTo(-5.5, 6)
+      ctx.moveTo(0, -9); ctx.lineTo(5.6, 6); ctx.lineTo(0, 3); ctx.lineTo(-5.6, 6)
       ctx.closePath(); ctx.fill(); ctx.stroke()
+      ctx.fillStyle = '#70d3df'
+      ctx.beginPath(); ctx.arc(0, 1, 1.6, 0, Math.PI * 2); ctx.fill()
       ctx.restore()
     }
+
     raf = requestAnimationFrame(draw)
     return () => cancelAnimationFrame(raf)
   }, [open])
 
   if (!open) return null
+  const close = () => useStore.getState().closeWindow('map')
+
   return (
-    <Panel title="World Map" className="world-map" onClose={() => useStore.getState().closeWindow('map')}>
-      <canvas
-        ref={canvasRef}
-        width={MAP.W}
-        height={MAP.H}
-        className="world-map-canvas"
-      />
-      <div className="world-map-legend">
-        <span><i style={{ background: '#fff' }} /> You</span>
-        <span><i style={{ background: '#ffd100' }} /> NPC</span>
-        <span><i style={{ background: '#ffd24a' }} /> Quest objective</span>
-      </div>
-    </Panel>
+    <div className="world-map-backdrop">
+      <section className="world-map" role="dialog" aria-modal="true" aria-label="Atlas of Emberfall">
+        <header className="world-map-header">
+          <div className="world-map-seal" aria-hidden="true">E</div>
+          <div className="world-map-heading">
+            <span className="world-map-kicker">ROYAL CARTOGRAPHERS&apos; GUILD</span>
+            <h2>Atlas of Emberfall</h2>
+            <span>Dawnreach Plateau &amp; the northern Emberwild</span>
+          </div>
+          <div className="world-map-header-rule" />
+          <button type="button" className="world-map-close" onClick={close} aria-label="Close map">✕</button>
+        </header>
+
+        <div className="world-map-layout">
+          <aside className="world-map-sidebar world-map-sidebar-left">
+            <section className="map-info-card map-location-card">
+              <span className="map-section-label">CURRENT LOCATION</span>
+              <strong>{zoneName || 'Emberfall'}</strong>
+              <span>Level {playerLevel} adventurer</span>
+              <div className="map-coordinates">{meta.x >= 0 ? 'E' : 'W'} {Math.abs(meta.x)} · {meta.z <= 0 ? 'N' : 'S'} {Math.abs(meta.z)}</div>
+            </section>
+
+            <section className="map-info-card map-objectives-card">
+              <div className="map-card-heading">
+                <span className="map-section-label">TRACKED OBJECTIVES</span>
+                <b>{meta.objectives.length}</b>
+              </div>
+              {meta.objectives.length ? (
+                <ol className="map-objective-list">
+                  {meta.objectives.map((objective) => (
+                    <li key={`${objective.n}-${objective.label}-${objective.turnIn ? 'turn' : 'go'}`}>
+                      <span>{objective.turnIn ? '?' : objective.n}</span>
+                      <div>
+                        <strong>{objective.label}</strong>
+                        <small>{objective.turnIn ? 'Ready to turn in' : 'Quest objective'}</small>
+                      </div>
+                    </li>
+                  ))}
+                </ol>
+              ) : (
+                <p className="map-empty-state">No objectives are being tracked. Speak with a gold-marked NPC to begin a journey.</p>
+              )}
+            </section>
+          </aside>
+
+          <main className="world-map-chart" aria-label="Map of Dawnreach and Emberwild">
+            <div className="world-map-paper">
+              <canvas ref={canvasRef} width={MAP.W} height={MAP.H} className="world-map-canvas" />
+              <div className="world-map-compass" aria-hidden="true">
+                <span>N</span><i /><b>✦</b>
+              </div>
+              <div className="world-map-scale" aria-hidden="true"><i /> 50 yds</div>
+            </div>
+          </main>
+
+          <aside className="world-map-sidebar world-map-sidebar-right">
+            <section className="map-info-card">
+              <span className="map-section-label">MAP KEY</span>
+              <div className="map-legend-list">
+                <span><i className="legend-you" />Your position</span>
+                <span><i className="legend-npc" />Services &amp; allies</span>
+                <span><i className="legend-quest">1</i>Quest objective</span>
+                <span><i className="legend-turnin">?</i>Quest turn-in</span>
+                <span><i className="legend-road" />Travel route</span>
+                <span><i className="legend-water" />Waterway</span>
+              </div>
+            </section>
+
+            <section className="map-info-card map-regions-card">
+              <span className="map-section-label">REGION GUIDE</span>
+              <div><i className="region-swatch region-plateau" /><span><strong>Dawnreach Plateau</strong><small>Levels 1–5 · Settled uplands</small></span></div>
+              <div><i className="region-swatch region-descent" /><span><strong>The Descent</strong><small>Level 6 · Switchback pass</small></span></div>
+              <div><i className="region-swatch region-emberwild" /><span><strong>The Emberwild</strong><small>Levels 7–10 · Hostile lowland</small></span></div>
+            </section>
+
+            <blockquote>“Every road begins above the falls. Few return by the same path.”</blockquote>
+          </aside>
+        </div>
+
+        <footer className="world-map-footer">
+          <span><kbd>M</kbd> Close atlas</span>
+          <span>North is fixed · Terrain and quest markers update live</span>
+        </footer>
+      </section>
+    </div>
   )
 }

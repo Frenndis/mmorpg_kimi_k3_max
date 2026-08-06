@@ -55,16 +55,28 @@ const state = await page.evaluate(() => {
 });
 console.log('store state:', JSON.stringify(state));
 
-console.log('== walking north to the wolves ==');
+console.log('== walking north along the departure road ==');
 const posBefore = await page.evaluate(() => window.__game?.player.pos.toArray().map((n) => +n.toFixed(1)));
 await page.mouse.click(720, 400); // focus canvas (clears any modal click)
 // The character spawns facing north (-z): 'w' walks forward, toward the vale.
 await page.keyboard.down('w');
-await page.waitForTimeout(13000);
+const walkSamples = [];
+for (let i = 0; i < 13; i++) {
+  await page.waitForTimeout(1000);
+  walkSamples.push(await page.evaluate(() => window.__game?.player.pos.toArray().map((n) => +n.toFixed(1))));
+}
 await page.keyboard.up('w');
 const posAfter = await page.evaluate(() => window.__game?.player.pos.toArray().map((n) => +n.toFixed(1)));
 console.log('pos before/after walk:', JSON.stringify(posBefore), '->', JSON.stringify(posAfter));
-if (!posBefore || !posAfter || posAfter[2] > posBefore[2] - 15) failures.push('player did not walk north');
+console.log('walk samples:', JSON.stringify(walkSamples));
+// Chromium's software WebGL can render at only a few frames per second in CI;
+// the engine intentionally caps large frame deltas, so wall-clock distance is
+// not stable there. Eight metres still crosses enough of the open courtyard to
+// catch a blocked input or accidental prop collision without depending on FPS.
+const northProgress = posBefore && posAfter ? posBefore[2] - posAfter[2] : 0;
+const lateralDrift = posBefore && posAfter ? Math.abs(posAfter[0] - posBefore[0]) : Infinity;
+const reversed = walkSamples.some((p, i) => i > 0 && p && walkSamples[i - 1] && p[2] > walkSamples[i - 1][2] + 0.2);
+if (northProgress < 8 || lateralDrift > 2 || reversed) failures.push('player did not follow the north departure road');
 await page.screenshot({ path: `${SHOTS}/03-walk.png` });
 
 console.log('== targeting + combat ==');

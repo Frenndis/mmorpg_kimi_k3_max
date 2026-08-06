@@ -22,9 +22,11 @@ Boundary (soft super-ellipse): covers z +25 … −260, x −165 … +165.
 Cliff band: the outermost ~12m fall from 18 → 0 (steep, blocked to movement
 except at the descent). From the rim you can see the Emberwild below.
 
-- **Dawnshire Abbey** (south-center, courtyard x∈[-24,24], z∈[-16,22]):
-  unchanged starting town. Marshal Dain, Sister Anna, vendor, trainer,
-  innkeeper. Player spawn (0, 10).
+- **Dawnshire Abbey** (south-center): open courtyard x∈[-24,24], z∈[-16,22]
+  plus an enterable abbey centered at (−17,−21), reached by a short west spur,
+  and an enterable inn centered at (17,−6). Sister Anna serves quests beside
+  the abbey altar; Innkeeper Mae works inside the inn. Marshal Dain, vendor and
+  trainer remain in the plaza. Player spawn (0, 10).
 - **The Vale fields** (z −20 … −140): rolling green, pines, wolves. Main road
   north.
 - **Lake Mira** (60, −60, r≈28): carved depression (bed y≈15.5), water at
@@ -126,6 +128,12 @@ the Revenant rather than leaving levels 6–10 as an unstructured grind.
   hamlet (timber lodge, 2 tents, campfire, log piles, stump stools), watch post (wooden tower, brazier,
   banner), broken cart + crates, Rella's camp (tent, fire, banner), waterfall:
   vertical scrolling water plane + lowland pool at y≈0.2.
+- Dawnshire's abbey and inn use open doorway wall segments, furnished interiors
+  and matching wall-hugging collision shells. The abbey moves west off the main
+  road; the plaza road and both north/south fence exits remain unobstructed.
+- The plateau creek ribbon is arc-sampled from the same path/profile as the
+  heightfield. Its surface runs 16.4 → 16.25 (bed + 0.8), joining Lake Mira and
+  the waterfall lip without a visible step; road crossings form shallow fords.
 - Cliff band gets rock vertex-color (slope-based paint already does this) +
   scattered rock meshes on the rim for readability.
 - Vista: from the rim, Emberwild visible below — fog density stays per-zone;
@@ -151,3 +159,6 @@ the Revenant rather than leaving levels 6–10 as an unstructured grind.
 3. Lake, plateau creek, falls and lowland creek use their own water surfaces.
 4. Eastvale is promoted from camp to hamlet; Rella remains a frontier camp.
 5. The plateau exits at level 6 and the Emberwild campaign reaches level 10.
+6. The abbey and inn are navigable interiors, with wall, doorway, furniture and
+   NPC interaction coverage in `scripts/interiorcheck.mjs`.
+7. Water/bed continuity is regression-tested from Lake Mira to the falls lip.

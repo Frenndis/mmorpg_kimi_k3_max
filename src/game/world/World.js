@@ -13,7 +13,8 @@ import {
 import { SPAWN_AREAS } from '../data/mobs.js';
 import {
   groundHeight, smoothstep, plateauEdgeDist, descentDist,
-  pathDist, emberRoadDist, creekPInfo, creekLInfo,
+  pathDist, emberRoadDist, creekPInfo, creekLInfo, creekPBedY,
+  CREEK_P_POINTS, CREEK_L_POINTS,
   PLATEAU_H, LAKE, ISLET, STEPPING_STONES, FALLS_LIP,
 } from './heightfield.js';
 
@@ -210,8 +211,8 @@ export class World {
     this.group.add(fill);
   }
 
-  // Point-light budget: abbey door, watch brazier, 2 campfires, burrow,
-  // 2 keep braziers = 7 total (≤ 10).
+  // Point-light budget: abbey + inn interiors, watch brazier, 2 campfires,
+  // burrow, 2 keep braziers = 8 total (≤ 10).
   _addPointLight(x, y, z, color, intensity, distance) {
     const l = new THREE.PointLight(color, intensity, distance, 2);
     l.position.set(x, y, z);
@@ -400,7 +401,9 @@ export class World {
       uvs.push(0, lens[i] * 0.12, 1, lens[i] * 0.12);
       if (i < points.length - 1) {
         const a = i * 2;
-        idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
+        // Counter-clockwise from above: the water material is front-sided, so
+        // a downward winding makes an otherwise-correct ribbon disappear.
+        idx.push(a, a + 2, a + 1, a + 1, a + 2, a + 3);
       }
     }
     const geo = new THREE.BufferGeometry();
@@ -411,6 +414,18 @@ export class World {
     const mesh = new THREE.Mesh(geo, mat);
     mesh.renderOrder = 2;
     return mesh;
+  }
+
+  // Walk a polyline at ~step arc spacing -> dense sample points for ribbons.
+  _arcSamples(points, step = 2) {
+    const out = [points[0].slice()];
+    for (let i = 0; i < points.length - 1; i++) {
+      const [ax, az] = points[i], [bx, bz] = points[i + 1];
+      const len = Math.hypot(bx - ax, bz - az);
+      const n = Math.max(1, Math.round(len / step));
+      for (let j = 1; j <= n; j++) out.push([ax + (bx - ax) * (j / n), az + (bz - az) * (j / n)]);
+    }
+    return out;
   }
 
   _buildWater() {
@@ -424,10 +439,11 @@ export class World {
     lake.renderOrder = 2;
     this.group.add(lake);
 
-    // Plateau creek: follows the sampled longitudinal profile down to the lip.
-    const creekPts = [];
-    for (const p of [[32, -60], [8, -88], [-10, -130], [-22, -175], [-28, -215], [-30, -252]]) creekPts.push(p);
-    this.group.add(this._ribbon(creekPts, 3.2, (t) => 16.4 - 0.15 * t, mat));
+    // Plateau creek: ribbon follows the SAMPLED bed profile from the
+    // heightfield (bed + 0.8), sampled every ~2m, inside the carved channel.
+    // This meets Lake Mira at 16.4 and reaches the waterfall lip at 16.25.
+    const creekPts = this._arcSamples(CREEK_P_POINTS, 2);
+    this.group.add(this._ribbon(creekPts, 2.2, (t) => creekPBedY(t) + 0.8, mat));
 
     // Waterfall: vertical streaked plane from the lip (16.4) to the pool (0.2).
     const fallsTex = canvasTexture(128, (ctx, s) => {
@@ -469,8 +485,9 @@ export class World {
     pool.position.set(-33, 0.2, -261);
     pool.renderOrder = 2;
     this.group.add(pool);
-    const lowPts = [[-33, -261], [-62, -282], [-72, -315], [-60, -350], [-70, -400]];
-    this.group.add(this._ribbon(lowPts, 5, () => 0.2, mat));
+    // Lowland creek: sampled every ~2m, water at 0.2 (bed carved to ≈-0.3).
+    const lowPts = this._arcSamples(CREEK_L_POINTS, 2);
+    this.group.add(this._ribbon(lowPts, 2.4, () => 0.2, mat));
   }
 
   // ------------------------------------------------------------------- town
@@ -479,41 +496,105 @@ export class World {
     const G = this._glow, C = this._cloth;
     const Y = PLATEAU_H; // courtyard is flattened to exactly PLATEAU_H
 
-    // === Dawnshire Abbey (0,-21), door faces south into the courtyard ===
-    S.add(BOX, 0, Y + 3, -21, { sx: 14, sy: 6, sz: 9 });                    // hall
-    R.add(gableRoofGeo(15.5, 4.6, 10.5), 0, Y + 6, -21);                    // steep blue roof
-    S.add(BOX, 8.5, Y + 5.5, -22, { sx: 3.4, sy: 11, sz: 3.4 });            // bell tower
-    R.add(CONE8, 8.5, Y + 12.6, -22, { sx: 2.6, sy: 3.2, sz: 2.6, ry: Math.PI / 4 });
-    W.add(BOX, 8.5, Y + 15.1, -22, { sx: 0.16, sy: 1.6, sz: 0.16 });        // cross post
-    W.add(BOX, 8.5, Y + 15.35, -22, { sx: 0.9, sy: 0.16, sz: 0.16 });       // cross bar
+    // === Dawnshire Abbey (-17,-21) — moved WEST off the main road, ENTERABLE.
+    // Interior x -24..-10, z -25.5..-16.5. Door opening faces EAST (+x).
+    const AX = -17, AZ = -21;
+    // Walls (0.4 thick, 4.5 high) — boxes, so interior faces render.
+    S.add(BOX, AX - 7, Y + 2.25, AZ, { sx: 0.4, sy: 4.5, sz: 9.4 });              // west wall
+    S.add(BOX, AX, Y + 2.25, AZ - 4.5, { sx: 14.4, sy: 4.5, sz: 0.4 });           // north wall
+    S.add(BOX, AX, Y + 2.25, AZ + 4.5, { sx: 14.4, sy: 4.5, sz: 0.4 });           // south wall
+    S.add(BOX, AX + 7, Y + 2.25, AZ - 3.9, { sx: 0.4, sy: 4.5, sz: 3.2 });        // east wall, north segment
+    S.add(BOX, AX + 7, Y + 2.25, AZ + 3.9, { sx: 0.4, sy: 4.5, sz: 3.2 });        // east wall, south segment
+    S.add(BOX, AX + 7, Y + 3.75, AZ, { sx: 0.4, sy: 1.5, sz: 2.6 });              // lintel over the 2.6x3 opening
+    // Floor, ceiling, exterior roof.
+    S.add(BOX, AX, Y + 0.05, AZ, { sx: 14, sy: 0.1, sz: 9 });                     // stone floor slab
+    W.add(BOX, AX, Y + 4.45, AZ, { sx: 14, sy: 0.15, sz: 9 });                    // ceiling
+    R.add(gableRoofGeo(15.5, 4.6, 10.5), AX, Y + 4.55, AZ);                       // steep blue roof
+    // Bell tower attached on the WEST side.
+    S.add(BOX, -24.5, Y + 5.5, -22, { sx: 3.4, sy: 11, sz: 3.4 });
+    R.add(CONE8, -24.5, Y + 12.6, -22, { sx: 2.6, sy: 3.2, sz: 2.6, ry: Math.PI / 4 });
+    W.add(BOX, -24.5, Y + 15.1, -22, { sx: 0.16, sy: 1.6, sz: 0.16 });            // cross post
+    W.add(BOX, -24.5, Y + 15.35, -22, { sx: 0.9, sy: 0.16, sz: 0.16 });           // cross bar
     for (const [dx, dz] of [[0, 1.75], [0, -1.75], [1.75, 0], [-1.75, 0]]) {
-      I.add(BOX, 8.5 + dx, Y + 9.6, -22 + dz, { sx: dx ? 0.1 : 1.5, sy: 2, sz: dz ? 0.1 : 1.5 });
+      I.add(BOX, -24.5 + dx, Y + 9.6, -22 + dz, { sx: dx ? 0.1 : 1.5, sy: 2, sz: dz ? 0.1 : 1.5 });
     }
-    G.add(CYL8, 8.5, Y + 9.4, -22, { sx: 0.45, sy: 0.7, sz: 0.45 });        // bell glows warm
-    W.add(BOX, 0, Y + 1.5, -16.42, { sx: 2.4, sy: 3, sz: 0.25 });           // wooden door
-    S.add(BOX, 0, Y + 0.15, -15.6, { sx: 4, sy: 0.3, sz: 1.6 });            // steps
-    S.add(BOX, 0, Y + 0.42, -16.1, { sx: 3.2, sy: 0.25, sz: 1 });
-    for (const wx of [-4.5, -1.5, 1.5, 4.5]) {
-      G.add(BOX, wx, Y + 3.4, -16.44, { sx: 1, sy: 1.6, sz: 0.12 });
-      G.add(BOX, wx, Y + 3.4, -25.56, { sx: 1, sy: 1.6, sz: 0.12 });
+    G.add(CYL8, -24.5, Y + 9.4, -22, { sx: 0.45, sy: 0.7, sz: 0.45 });            // bell glows warm
+    // Steps up to the door opening (east side).
+    S.add(BOX, -9.3, Y + 0.12, AZ, { sx: 1.8, sy: 0.24, sz: 3.2 });
+    S.add(BOX, -9.8, Y + 0.32, AZ, { sx: 1, sy: 0.2, sz: 2.8 });
+    // Interior: two rows of benches, altar + glow crystal, candle stands.
+    for (const bx of [-13, -15.5, -18]) {
+      for (const bz of [AZ - 2.2, AZ + 2.2]) {
+        W.add(BOX, bx, Y + 0.45, bz, { sx: 1.8, sy: 0.12, sz: 0.5 });
+        W.add(BOX, bx - 0.7, Y + 0.2, bz, { sx: 0.12, sy: 0.4, sz: 0.45 });
+        W.add(BOX, bx + 0.7, Y + 0.2, bz, { sx: 0.12, sy: 0.4, sz: 0.45 });
+        this.obstacles.push({ x: bx, z: bz, r: 0.75 });
+      }
     }
-    G.add(CYL8, 0, Y + 4.9, -16.44, { sx: 0.8, sy: 0.12, sz: 0.8, rx: Math.PI / 2 });
-    this._addTorch(-1.8, Y + 2.6, -16.2);
-    this._addTorch(1.8, Y + 2.6, -16.2);
-    this._addPointLight(0, Y + 3, -15.2, 0xffb060, 22, 15);
+    S.add(BOX, -21.5, Y + 0.6, AZ, { sx: 2, sy: 1.2, sz: 1.2 });                  // stone altar
+    G.add(SPHERE, -21.5, Y + 1.55, AZ, { sx: 0.32, sy: 0.42, sz: 0.32 });         // altar glow crystal
+    this.obstacles.push({ x: -21.5, z: AZ, r: 1.2 });
+    for (const cz of [AZ - 2.5, AZ + 2.5]) {
+      I.add(CYL6, -20.3, Y + 0.7, cz, { sx: 0.05, sy: 1.4, sz: 0.05 });           // candle stands
+      this._flameAt(-20.3, Y + 1.55, cz, 0.35);
+      this.obstacles.push({ x: -20.3, z: cz, r: 0.3 });
+    }
+    this._addPointLight(-18, Y + 3, AZ, 0xffb060, 18, 13);                        // interior light
+    // Rose window (west wall, both faces) + windows on north/south walls.
+    G.add(CYL8, -23.78, Y + 3.4, AZ, { sx: 0.7, sy: 0.1, sz: 0.7, rz: Math.PI / 2 });
+    G.add(CYL8, -24.22, Y + 3.4, AZ, { sx: 0.7, sy: 0.1, sz: 0.7, rz: Math.PI / 2 });
+    for (const wx of [-20, -14]) {
+      G.add(BOX, wx, Y + 2.8, AZ - 4.5, { sx: 1, sy: 1.4, sz: 0.5 });
+      G.add(BOX, wx, Y + 2.8, AZ + 4.5, { sx: 1, sy: 1.4, sz: 0.5 });
+    }
+    // Wall-hugging obstacles; the door corridor (x -10.5..-9, z -21) keeps
+    // 1.5m+ clearance and Sister Anna's altar spot (-19,-21) stays passable.
     this.obstacles.push(
-      { x: -4, z: -21, r: 4.8 }, { x: 4, z: -21, r: 4.8 }, { x: 8.5, z: -22, r: 2.7 },
+      { x: -24, z: -23.5, r: 1.0 }, { x: -24, z: -18.5, r: 1.0 },                 // west wall
+      { x: -24.5, z: -22, r: 2.5 },                                               // bell tower
+      ...[-23, -21, -19, -17, -15, -13, -11].map((x) => ({ x, z: -25.5, r: 1.0 })),
+      ...[-23, -21, -19, -17, -15, -13, -11].map((x) => ({ x, z: -16.5, r: 1.0 })),
+      { x: -10, z: -25, r: 0.75 }, { x: -10, z: -23.6, r: 0.85 },                 // east wall, north segment
+      { x: -10, z: -18.1, r: 0.9 }, { x: -10, z: -16.8, r: 0.6 },                 // east wall, south segment
     );
 
-    // === Inn hut (17,-6), door faces the courtyard ===
-    S.add(BOX, 17, Y + 1.8, -6, { sx: 6, sy: 3.6, sz: 5 });
-    R.add(gableRoofGeo(7, 2.4, 6), 17, Y + 3.6, -6);
-    S.add(BOX, 19.2, Y + 5.2, -7.5, { sx: 0.9, sy: 2.4, sz: 0.9 });         // chimney
-    W.add(BOX, 13.94, Y + 1.1, -6, { sx: 0.2, sy: 2.2, sz: 1.3 });          // door
-    G.add(BOX, 13.94, Y + 2, -4, { sx: 0.12, sy: 0.9, sz: 0.9 });
-    G.add(BOX, 13.94, Y + 2, -8, { sx: 0.12, sy: 0.9, sz: 0.9 });
-    G.add(BOX, 17, Y + 2, -3.44, { sx: 1, sy: 0.9, sz: 0.12 });
-    this.obstacles.push({ x: 17, z: -6, r: 4 });
+    // === Inn hut (17,-6) — ENTERABLE. Door opening in the WEST wall (x=14).
+    // Interior x 14..20, z -8.5..-3.5.
+    const NX = 17, NZ = -6;
+    S.add(BOX, 14, Y + 1.8, NZ - 2.2, { sx: 0.35, sy: 3.6, sz: 1.4 });            // west wall, north segment
+    S.add(BOX, 14, Y + 1.8, NZ + 2.2, { sx: 0.35, sy: 3.6, sz: 1.4 });            // west wall, south segment
+    S.add(BOX, 14, Y + 3.1, NZ, { sx: 0.35, sy: 1.0, sz: 2.2 });                  // lintel over 2.2m opening
+    S.add(BOX, 20, Y + 1.8, NZ, { sx: 0.35, sy: 3.6, sz: 5.4 });                  // east wall
+    S.add(BOX, NX, Y + 1.8, NZ + 2.5, { sx: 6.4, sy: 3.6, sz: 0.35 });            // north wall
+    S.add(BOX, NX, Y + 1.8, NZ - 2.5, { sx: 6.4, sy: 3.6, sz: 0.35 });            // south wall
+    S.add(BOX, NX, Y + 0.05, NZ, { sx: 6, sy: 0.1, sz: 5 });                      // floor
+    W.add(BOX, NX, Y + 3.55, NZ, { sx: 6, sy: 0.15, sz: 5 });                     // ceiling
+    R.add(gableRoofGeo(7, 2.4, 6), NX, Y + 3.65, NZ);
+    S.add(BOX, 19.2, Y + 5.2, -7.8, { sx: 0.9, sy: 2.4, sz: 0.9 });               // chimney
+    // Fireplace on the south wall (emissive fire + point light).
+    S.add(BOX, NX, Y + 0.5, NZ - 2.2, { sx: 1.6, sy: 1.0, sz: 0.5 });             // hearth
+    this._flameAt(NX, Y + 0.95, NZ - 2.1, 0.7);
+    this._addPointLight(NX, Y + 1.6, NZ - 1.6, 0xff9a3a, 16, 11);
+    this.obstacles.push({ x: NX, z: NZ - 2.2, r: 0.9 });
+    // Table + 2 stools, bed roll.
+    W.add(BOX, 18.3, Y + 0.72, -4.8, { sx: 1.1, sy: 0.08, sz: 1.1 });
+    W.add(CYL8, 18.3, Y + 0.36, -4.8, { sx: 0.09, sy: 0.72, sz: 0.09 });
+    this.obstacles.push({ x: 18.3, z: -4.8, r: 0.75 });
+    for (const [sx2, sz2] of [[17.4, -4.1], [19.1, -5.5]]) {
+      W.add(CYL8, sx2, Y + 0.25, sz2, { sx: 0.28, sy: 0.5, sz: 0.28 });
+      this.obstacles.push({ x: sx2, z: sz2, r: 0.35 });
+    }
+    C.add(BOX, 18.8, Y + 0.14, -7.2, { sx: 0.9, sy: 0.28, sz: 2.1, ry: 0.15 });   // bed roll (walk-over)
+    G.add(BOX, NX, Y + 2, NZ + 2.68, { sx: 1, sy: 0.9, sz: 0.12 });               // north window
+    G.add(BOX, 20.2, Y + 2, NZ, { sx: 0.12, sy: 0.9, sz: 1 });                    // east window
+    // Wall-hugging obstacles; doorway corridor (x 13.9->17, z=-6) passable.
+    this.obstacles.push(
+      { x: 14, z: -7.8, r: 0.9 }, { x: 14, z: -4.0, r: 0.85 },                    // west segments
+      { x: 20, z: -7.5, r: 0.9 }, { x: 20, z: -6, r: 0.65 }, { x: 20, z: -4.5, r: 0.9 }, // east wall
+      { x: 15.5, z: -3.5, r: 0.9 }, { x: 17, z: -3.5, r: 0.65 }, { x: 18.5, z: -3.5, r: 0.9 }, // north wall
+      { x: 15.5, z: -8.5, r: 0.9 }, { x: 17, z: -8.5, r: 0.65 }, { x: 18.5, z: -8.5, r: 0.9 }, // south wall
+      { x: 19.2, z: -7.8, r: 0.8 },                                               // chimney
+    );
 
     // === Vendor stall (15,3) behind Bram Goodbarrel (12,2) ===
     for (const [px, pz] of [[13.8, 1.6], [16.2, 1.6], [13.8, 4.4], [16.2, 4.4]]) {
@@ -534,14 +615,14 @@ export class World {
       this.obstacles.push({ x: dx, z: dz, r: 0.6 });
     }
 
-    // === Well (-4,-8) ===
-    S.add(CYL8, -4, Y + 0.5, -8, { sx: 1.15, sy: 1, sz: 1.15 });
-    W.add(CYL6, -4.9, Y + 1.4, -8, { sx: 0.08, sy: 1.8, sz: 0.08 });
-    W.add(CYL6, -3.1, Y + 1.4, -8, { sx: 0.08, sy: 1.8, sz: 0.08 });
-    R.add(gableRoofGeo(2.6, 0.9, 1.6), -4, Y + 2.3, -8, { ry: Math.PI / 2 });
-    W.add(CYL6, -4, Y + 1.9, -8, { sx: 0.06, sy: 1.8, sz: 0.06, rz: Math.PI / 2 });
-    W.add(BOX, -4, Y + 1.1, -8, { s: 0.3 });
-    this.obstacles.push({ x: -4, z: -8, r: 1.4 });
+    // === Well (-6,-8) — west of the road, outside its 4m clearance ===
+    S.add(CYL8, -6, Y + 0.5, -8, { sx: 1.15, sy: 1, sz: 1.15 });
+    W.add(CYL6, -6.9, Y + 1.4, -8, { sx: 0.08, sy: 1.8, sz: 0.08 });
+    W.add(CYL6, -5.1, Y + 1.4, -8, { sx: 0.08, sy: 1.8, sz: 0.08 });
+    R.add(gableRoofGeo(2.6, 0.9, 1.6), -6, Y + 2.3, -8, { ry: Math.PI / 2 });
+    W.add(CYL6, -6, Y + 1.9, -8, { sx: 0.06, sy: 1.8, sz: 0.06, rz: Math.PI / 2 });
+    W.add(BOX, -6, Y + 1.1, -8, { s: 0.3 });
+    this.obstacles.push({ x: -6, z: -8, r: 1.4 });
 
     // === Lamp posts (emissive heads; no extra point lights) ===
     for (const [lx, lz] of [[-8, 14], [8, 14], [-8, -10], [8, -10]]) {
@@ -576,11 +657,21 @@ export class World {
       W.add(BOX, cx, Y + 0.85, cz, { sx: 0.08, sy: 0.1, sz: len, ry });
       W.add(BOX, cx, Y + 0.45, cz, { sx: 0.08, sy: 0.1, sz: len, ry });
     };
-    fenceLine(-21, -13, -3.2, -13);
-    fenceLine(3.2, -13, 21, -13);
-    fenceLine(-21, -13, -21, 19);
-    fenceLine(21, -13, 21, 19);
-    fenceLine(-21, 19, 21, 19);
+    fenceLine(-21, -13, -5.5, -13);   // north, west of the road gap (4m clear)
+    fenceLine(5.5, -13, 21, -13);     // north, east of the road gap
+    fenceLine(-21, -13, -21, 19);     // west
+    fenceLine(21, -13, 21, 19);       // east
+    fenceLine(-21, 19, -5.5, 19);     // south, west of the road gap
+    fenceLine(5.5, 19, 21, 19);       // south, east of the road gap
+
+    // === Signpost at plaza center (2,-2): Abbey <- / Eastvale -> / Watch Post ^
+    // (No obstacle circle: it stands right beside the main road, which must
+    // stay clear — the post is thin enough to read as dodgeable street furniture.)
+    const py = Y; // plaza is flat
+    W.add(CYL6, 2, py + 1.3, -2, { sx: 0.1, sy: 2.6, sz: 0.1 });
+    W.add(BOX, 1.35, py + 2.3, -2, { sx: 1.3, sy: 0.22, sz: 0.06, ry: Math.PI / 2 });   // Abbey (west)
+    W.add(BOX, 2.65, py + 2.0, -2, { sx: 1.3, sy: 0.22, sz: 0.06, ry: Math.PI / 2 });   // Eastvale (east)
+    W.add(BOX, 2, py + 1.7, -2.65, { sx: 1.3, sy: 0.22, sz: 0.06 });                    // Watch Post (north)
 
     // === Signpost at the road fork (6,-140): Abbey / Eastvale / Watch Post ===
     const sy = groundHeight(8, -142);
@@ -945,7 +1036,7 @@ export class World {
   // ------------------------------------------------------------- vegetation
   _clearForProp(x, z, { path = 6, creek = 5, spawnPad = 2, descent = 7 } = {}) {
     if (Math.abs(x) > 168) return false;
-    if (x > -27 && x < 27 && z > -19 && z < 25) return false;               // courtyard
+    if (x > -30 && x < 27 && z > -31 && z < 25) return false;               // courtyard + abbey
     if (Math.hypot(x - BURROW.x, z - BURROW.z) < 10.5) return false;        // burrow mound
     if (Math.hypot(x - KEEP.x, z - KEEP.z) < 17.5) return false;            // keep walls
     if (Math.hypot(x - EASTVALE.x, z - EASTVALE.z) < 22) return false;      // Eastvale hamlet
@@ -1072,7 +1163,7 @@ export class World {
       zMin: -236, zMax: 40, scale: [0.7, 1.5],
       place: (x, z) =>
         plateauEdgeDist(x, z) < -5 &&
-        !(x > -25 && x < 25 && z > -17 && z < 23) &&
+        !(x > -30 && x < 27 && z > -31 && z < 23) &&
         pathDist(x, z) > 3.5 && creekPInfo(x, z).d > 4 &&
         Math.hypot(x - LAKE.x, z - LAKE.z) > 29 &&
         Math.hypot(x - BURROW.x, z - BURROW.z) > 8,
@@ -1099,7 +1190,7 @@ export class World {
       zMin: -230, zMax: 30, scale: [0.7, 1.3],
       place: (x, z) =>
         plateauEdgeDist(x, z) < -6 &&
-        !(x > -25 && x < 25 && z > -17 && z < 23) &&
+        !(x > -30 && x < 27 && z > -31 && z < 23) &&
         pathDist(x, z) > 4 && creekPInfo(x, z).d > 4.5 &&
         Math.hypot(x - LAKE.x, z - LAKE.z) > 29,
       color: (col) => col.setHSL(flowerHues[(Math.random() * flowerHues.length) | 0], 0.75, 0.6),

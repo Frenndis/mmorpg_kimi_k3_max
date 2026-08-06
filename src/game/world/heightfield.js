@@ -100,12 +100,15 @@ const MAIN_ROAD = buildPath([[0, 16], [0, -40], [-4, -90], [6, -140], [3, -190],
 const BURROW_ROAD = buildPath([[6, -140], [45, -155], [80, -168], [102, -180]]);
 const EAST_ROAD = buildPath([[45, -155], [80, -148], [120, -150]]);
 const EMBER_ROAD = buildPath([[4, -322], [2, -340], [-4, -400], [0, -470]]);
+// Short dirt spur from the plaza to the abbey door.
+const SPUR_ROAD = buildPath([[-2, -14], [-8, -18], [-10, -21]]);
 
 export function plateauPathDist(x, z) {
   return Math.min(
     pathInfo(MAIN_ROAD, x, z).d,
     pathInfo(BURROW_ROAD, x, z).d,
     pathInfo(EAST_ROAD, x, z).d,
+    pathInfo(SPUR_ROAD, x, z).d,
   );
 }
 export function emberRoadDist(x, z) {
@@ -136,13 +139,17 @@ export const STEPPING_STONES = (() => {
 
 // Plateau creek: drains Lake Mira's west shore north along the west fields
 // to the waterfall lip at (-30,-252). Sampled longitudinal profile:
-// water surface 16.4 -> 16.25, bed 0.8 below that.
+// bed 15.6 -> 15.45, water surface bed+0.8 (16.4 -> 16.25).
 export const FALLS_LIP = { x: -30, z: -252 };
 const CREEK_P = buildPath([[32, -60], [8, -88], [-10, -130], [-22, -175], [-28, -215], [-30, -252]]);
+export const CREEK_P_POINTS = CREEK_P.pts;
 export function creekPInfo(x, z) { return pathInfo(CREEK_P, x, z); }
+// The bed profile — the water ribbon is built at creekPBedY(t) + 0.8.
+export function creekPBedY(t) { return 15.6 - 0.15 * t; }
 
 // Lowland creek: starts at the waterfall pool and winds into the Emberwild.
 const CREEK_L = buildPath([[-33, -261], [-62, -282], [-72, -315], [-60, -350], [-70, -400]]);
+export const CREEK_L_POINTS = CREEK_L.pts;
 export function creekLInfo(x, z) { return pathInfo(CREEK_L, x, z); }
 
 // ---------------------------------------------------------------- noise
@@ -168,6 +175,7 @@ export function groundHeight(x, z) {
   const eRoad = emberRoadDist(x, z);
   const shoulderD = 1 - smoothstep(4.5, 11, di.d);
   const shoulderE = 1 - smoothstep(4.5, 11, eRoad);
+  const cp = creekPInfo(x, z);
 
   // ---------- lowland macro ----------
   let fLow = 1;
@@ -195,11 +203,12 @@ export function groundHeight(x, z) {
 
   // ---------- plateau (absolute height, NOT additive) ----------
   let fMicro = 1;
-  fMicro = Math.min(fMicro, smoothstep(0, 12, rectDist(x, z, -24, 24, -16, 22))); // courtyard
+  fMicro = Math.min(fMicro, smoothstep(0, 12, rectDist(x, z, -27, 24, -28, 22))); // courtyard + abbey
   fMicro = Math.min(fMicro, smoothstep(0, 10, Math.hypot(x - 100, z + 180) - 13)); // burrow
   fMicro = Math.min(fMicro, smoothstep(0, 6, rectDist(x, z, 108, 141, -161, -139))); // Eastvale hamlet
   fMicro = Math.min(fMicro, smoothstep(0, 5, Math.hypot(x + 18, z + 244) - 8));    // watch post
   fMicro = Math.min(fMicro, smoothstep(2.5, 8, plateauPathDist(x, z)));            // roads
+  fMicro = Math.min(fMicro, smoothstep(3.5, 6, cp.d));                             // creek banks
   let hPlat = PLATEAU_H + rolling(x, z) * 0.35 * fMicro;
 
   // Lake Mira: bed carved from the absolute plateau height, gentle banks.
@@ -210,8 +219,15 @@ export function groundHeight(x, z) {
     hPlat = lerp(hPlat, 16.6, 1 - smoothstep(1.0, 1.45, Math.hypot(x - s[0], z - s[1])));
   }
   // Plateau creek: sampled longitudinal bed profile, terminates at the lip.
-  const cp = creekPInfo(x, z);
-  if (cp.d < 5) hPlat = lerp(hPlat, 15.6 - 0.15 * cp.t, 1 - smoothstep(1.2, 4.0, cp.d));
+  // Sharper channel wall (1.2 -> 3.2) so the bed reads incised ≥0.8 below the
+  // banks. Where a road crosses, the bed rises to just under the water
+  // surface AND the channel profile widens — a gentle shallow wading ford.
+  if (cp.d < 5) {
+    const prof = creekPBedY(cp.t);
+    const ford = 1 - smoothstep(2, 3.5, pathDist(x, z));
+    const wall = lerp(3.2, 7, ford);
+    hPlat = lerp(hPlat, prof + 0.15 * ford, 1 - smoothstep(1.2, wall, cp.d));
+  }
 
   // ---------- plateau <-> lowland blend over the 12m cliff band ----------
   const mask = 1 - smoothstep(0, 12, edge);
@@ -224,7 +240,11 @@ export function groundHeight(x, z) {
     const dEff = di.d - 1.5 * (1 - smoothstep(4, 7, dTurn)); // turnout widening
     const carriageway = 1 - smoothstep(3.5, 4.5, dEff);      // flat ≈8m road
     const rampH = 18.2 - 17.9 * di.t;                        // smooth ~12% grade
-    h = lerp(h, rampH, Math.max(carriageway, shoulderD * 0.55));
+    // The creek channel wins over the ramp shoulder — the bed must not be
+    // pushed uphill near the waterfall lip.
+    const creekMask = 1 - smoothstep(1.2, 4.0, cp.d);
+    const blend = Math.max(carriageway, shoulderD * 0.55) * (1 - creekMask);
+    h = lerp(h, rampH, blend);
   }
 
   return h;

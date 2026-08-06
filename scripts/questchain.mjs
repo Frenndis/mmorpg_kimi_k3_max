@@ -121,7 +121,7 @@ await step('turn in gnawratCamp', () => window.__h.turnIn('gnawratCamp', 'logger
 // 5. Chief Whiskerfang (Mina sends, Anna rewards)
 await step('accept chiefWhiskerfang', () => { window.__game.interactNpc('loggerMina'); window.__game.acceptQuest('chiefWhiskerfang'); return window.__h.quests().chiefWhiskerfang; }, (r) => r?.status === 'active');
 await step('slay chief', () => { const k = window.__h.killAll('whiskerfang', 1); return { killed: k, q: window.__h.quests().chiefWhiskerfang }; }, (r) => r.killed === 1 && r.q?.progress?.[0] === 1);
-await step('turn in chief at Anna (weapon choice)', () => window.__h.tp(-6, 4) || window.__h.turnIn('chiefWhiskerfang', 'sisterAnna', 'dawnreachBow'), (r) => r?.status === 'completed');
+await step('turn in chief at Anna (weapon choice)', () => window.__h.tp(-16, -21) || window.__h.turnIn('chiefWhiskerfang', 'sisterAnna', 'dawnreachBow'), (r) => r?.status === 'completed');
 await step('Ranger-compatible weapon received', () => {
   const bow = window.__game.player.bags.find((b) => b?.id === 'dawnreachBow');
   return bow ? { id: bow.id, ranged: bow.ranged, rarity: bow.rarity } : null;
@@ -141,7 +141,7 @@ await step('accept + complete shrine explore', () => {
 await poll('shrine explore completes', () => window.__h.quests().lakeShrine, (r) => r?.progress?.[0] === 1, 10, 300);
 await page.waitForTimeout(300);
 await page.screenshot({ path: 'shots/questchain-lake-mira.png' });
-await step('turn in shrine', () => window.__h.tp(-6, 4) || window.__h.turnIn('lakeShrine', 'sisterAnna'), (r) => r?.status === 'completed');
+await step('turn in shrine', () => window.__h.tp(-16, -21) || window.__h.turnIn('lakeShrine', 'sisterAnna'), (r) => r?.status === 'completed');
 await step('mira charm received', () => window.__h.player().bags, (r) => r.some((b) => b.startsWith('miraCharm')));
 
 // 6. The Long Road Down

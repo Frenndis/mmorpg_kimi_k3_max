@@ -5,10 +5,10 @@
 
 export const NPCS = {
   marshalDain: { id: 'marshalDain', name: 'Marshal Dain', role: 'quest', pos: [4, 0, 8], model: 'guard' },
-  sisterAnna: { id: 'sisterAnna', name: 'Sister Anna', role: 'quest', pos: [-6, 0, 6], model: 'priest' },
+  sisterAnna: { id: 'sisterAnna', name: 'Sister Anna', role: 'quest', pos: [-19, 0, -21], model: 'priest' },
   vendorBram: { id: 'vendorBram', name: 'Bram Goodbarrel', role: 'vendor', pos: [12, 0, 2], model: 'vendor' },
   trainerCedric: { id: 'trainerCedric', name: 'Cedric the Trainer', role: 'trainer', pos: [-12, 0, 2], model: 'guard' },
-  innkeeperMae: { id: 'innkeeperMae', name: 'Innkeeper Mae', role: 'innkeeper', pos: [0, 0, -4], model: 'innkeeper' },
+  innkeeperMae: { id: 'innkeeperMae', name: 'Innkeeper Mae', role: 'innkeeper', pos: [15, 0, -6], model: 'innkeeper' },
   loggerMina: { id: 'loggerMina', name: 'Logger Mina', role: 'quest', pos: [120, 0, -150], model: 'vendor' },
   watcherTorvald: { id: 'watcherTorvald', name: 'Watcher Torvald', role: 'quest', pos: [-18, 0, -242], model: 'guard' },
   captainRella: { id: 'captainRella', name: 'Captain Rella', role: 'quest', pos: [0, 0, -310], model: 'guard' },

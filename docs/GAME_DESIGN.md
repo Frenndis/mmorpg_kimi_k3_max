@@ -20,8 +20,10 @@ ding level 2, and feel every inch of growth.
 ### Zone 1: The Dawnreach Plateau (starting zone, levels 1–5/early 6)
 A high mesa (y≈18) — BOTW Great Plateau style. Its rim overlooks the burnt
 lowland: the future is visible from the start. Contains:
-- **Dawnshire Abbey** (starting town, south-center): quest givers, vendor,
-  inn, trainer. Player spawn.
+- **Dawnshire Abbey** (starting town, south-center): the enterable abbey sits
+  west of the main road with Sister Anna at its altar; the enterable inn sits
+  east of the plaza with Innkeeper Mae inside. Marshal Dain, vendor and trainer
+  remain in the open courtyard. Player spawn (0, 10).
 - **The Vale fields**: rolling green hills, pines, wolves.
 - **Lake Mira**: lake with a shrine islet (side quest, stepping stones) —
   the BOTW discovery beat.

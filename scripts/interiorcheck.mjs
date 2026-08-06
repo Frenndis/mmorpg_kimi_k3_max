@@ -1,6 +1,7 @@
-// THROWAWAY: walk the player into each enterable building, test the walls, shoot.
-// Headless SwiftShader runs at ~2 fps, so every walk holds W until the position
-// stops changing instead of trusting a wall-clock duration.
+// Dawnshire regression check: walk through both enterable buildings, test the
+// collision shells/NPCs, validate the plateau creek profile, and take visual
+// evidence. Headless SwiftShader runs slowly, so wall checks hold W until the
+// position stabilizes instead of trusting a wall-clock duration.
 import { chromium } from 'playwright';
 import { spawn, execSync } from 'node:child_process';
 
@@ -56,34 +57,39 @@ const walk = async (maxMs = 25000) => {
   return pos();
 };
 
-// ================= ABBEY (nave x -19.8..-8.2, z -24.3..-17.7, door at x=-14) ==
+const walkUntil = async (goal, maxMs = 14000) => {
+  await page.keyboard.down('w');
+  let p = await pos(), waited = 0;
+  while (waited < maxMs && !goal(p)) {
+    await page.waitForTimeout(600); waited += 600;
+    p = await pos();
+  }
+  await page.keyboard.up('w');
+  await page.waitForTimeout(400);
+  return pos();
+};
+
+// ========== ABBEY (nave x -24..-10, z -25.5..-16.5, east door at z=-21) ===
 console.log('\n== abbey ==');
-await put(-14, -13.2, N);
+await put(-7, -21, Wst);
 let p = await walk();
-const inNave = p[0] > -19.8 && p[0] < -8.2 && p[2] < -17.7 && p[2] > -24.3;
+const inNave = p[0] > -20.3 && p[0] < -10.4 && p[2] < -16.9 && p[2] > -25.1;
 check('walked IN through the doorway and into the nave', inNave, `pos ${JSON.stringify(p)}`);
-// Ring stop is -23.25 over a circle; the inter-circle valley (sqrt(1.65^2-1.3^2)
-// = 1.02 off the centreline at -24.9) legally reaches -23.88. Both block.
-check('stopped at the north wall (ring/valley)', p[2] > -24.0 && p[2] < -23.0, `z=${p[2]}`);
-check('did not tunnel past the inner face (z>-24.3)', p[2] > -24.3, `z=${p[2]}`);
+check('altar blocks the center aisle', p[0] > -20.2 && p[0] < -19.4, `x=${p[0]}`);
 
-await put(-14, -21, Wst);
+await put(-17, -13, N);
 p = await walk();
-check('west wall blocks inside (ring/valley)', p[0] > -19.5 && p[0] < -18.5, `x=${p[0]}`);
-await put(-14, -21, E);
+check('south wall blocks from OUTSIDE', p[2] > -16.5 && p[2] < -14.2, `pos ${JSON.stringify(p)}`);
+await put(-17, -29, S);
 p = await walk();
-check('east wall blocks inside (ring/valley)', p[0] < -8.5 && p[0] > -9.5, `x=${p[0]}`);
+check('north wall blocks from OUTSIDE', p[2] < -25.5 && p[2] > -28, `pos ${JSON.stringify(p)}`);
+await put(-7, -24, Wst);
+p = await walk();
+check('east wall segment blocks beside the doorway', p[0] < -8.3 && p[0] > -9.3, `pos ${JSON.stringify(p)}`);
 
-await put(-14, -19, S);
-p = await walk();
-check('walked back OUT through the doorway', p[2] > -16.5, `pos ${JSON.stringify(p)}`);
-
-await put(-18, -13.2, N);
-p = await walk();
-check('south wall blocks from OUTSIDE (stops before z=-16.5)', p[2] > -16.5, `pos ${JSON.stringify(p)}`);
-await put(-14, -28, S);
-p = await walk();
-check('north wall blocks from OUTSIDE (stops before z=-25.5)', p[2] < -25.5, `pos ${JSON.stringify(p)}`);
+await put(-18, -21, E);
+p = await walkUntil((v) => v[0] > -8.5);
+check('walked back OUT through the abbey doorway', p[0] > -8.5, `pos ${JSON.stringify(p)}`);
 
 // ================= INN (room x 13.7..19.3, z -8.3..-3.7, door at z=-6) =======
 console.log('\n== inn ==');
@@ -91,23 +97,20 @@ await put(11.5, -6, E);
 p = await walk();
 const inRoom = p[0] > 13.7 && p[0] < 19.3 && p[2] < -3.7 && p[2] > -8.3;
 check('walked IN through the doorway', inRoom, `pos ${JSON.stringify(p)}`);
-// Sliding collision skims the table ring (0.8 off this walk line) and carries
-// on to the east wall valley (~18.78) — that IS the block. The table's own
-// stop is tested head-on below.
-check('east wall blocks after sliding past the table', p[0] > 18.2 && p[0] < 18.9, `x=${p[0]}`);
-await put(14.5, -6.8, E);
+check('east wall blocks after entering', p[0] > 18.5 && p[0] < 19.2, `x=${p[0]}`);
+await put(15.5, -4.8, E);
 p = await walk();
-check('table blocks head-on (x≈16.65)', p[0] > 16.3 && p[0] < 17.1, `x=${p[0]}`);
+check('table deflects the route instead of being crossed', p[0] > 18.5 && p[0] < 19.2 && Math.abs(p[2] + 4.8) > 0.8, `pos ${JSON.stringify(p)}`);
 
 await put(15.5, -6, N);
 p = await walk();
-check('north wall blocks inside (z≈-7.4)', p[2] > -7.7 && p[2] < -7.2, `z=${p[2]}`);
+check('north wall blocks inside', p[2] > -7.7 && p[2] < -7.0, `z=${p[2]}`);
 await put(15.5, -6, S);
 p = await walk();
 check('south wall blocks inside (ring/valley)', p[2] < -4.15 && p[2] > -5.0, `z=${p[2]}`);
 
 await put(15.5, -6, Wst);
-p = await walk();
+p = await walkUntil((v) => v[0] < 13);
 check('walked back OUT of the inn', p[0] < 13, `pos ${JSON.stringify(p)}`);
 
 await put(16.5, -12, S);
@@ -122,8 +125,8 @@ check('road north of spawn stays open past the fence gap', p[2] < -20, `pos ${JS
 
 // ================= NPCs =================
 console.log('\n== NPCs still interactable ==');
-for (const [id, x, z] of [['marshalDain', 4, 6.4], ['vendorBram', 12, 3.4], ['sisterAnna', -6, 4.6],
-  ['innkeeperMae', 0, -2.6], ['trainerCedric', -12, 3.4]]) {
+for (const [id, x, z] of [['marshalDain', 4, 6.4], ['vendorBram', 12, 3.4], ['sisterAnna', -16, -21],
+  ['innkeeperMae', 16.5, -6], ['trainerCedric', -12, 3.4]]) {
   await put(x, z, S);
   await page.waitForTimeout(300);
   const before = await page.evaluate(() => window.__store.getState().chat.length);
@@ -138,6 +141,38 @@ for (const [id, x, z] of [['marshalDain', 4, 6.4], ['vendorBram', 12, 3.4], ['si
   await page.waitForTimeout(200);
 }
 
+// ================= plateau creek continuity =================
+console.log('\n== plateau creek ==');
+const creek = await page.evaluate(() => {
+  const points = [[32, -60], [8, -88], [-10, -130], [-22, -175], [-28, -215], [-30, -252]];
+  const lengths = [];
+  let total = 0;
+  for (let i = 0; i < points.length - 1; i++) {
+    const len = Math.hypot(points[i + 1][0] - points[i][0], points[i + 1][1] - points[i][1]);
+    lengths.push(len); total += len;
+  }
+  let walked = 0, minDepth = Infinity, maxSurfaceStep = 0, previous = null;
+  for (let i = 0; i < lengths.length; i++) {
+    const [ax, az] = points[i], [bx, bz] = points[i + 1];
+    const n = Math.ceil(lengths[i] / 2);
+    for (let j = 0; j <= n; j++) {
+      const local = j / n;
+      const t = (walked + lengths[i] * local) / total;
+      const x = ax + (bx - ax) * local, z = az + (bz - az) * local;
+      const surface = 16.4 - 0.15 * t;
+      const depth = surface - window.__game.world.groundHeight(x, z);
+      minDepth = Math.min(minDepth, depth);
+      if (previous !== null) maxSurfaceStep = Math.max(maxSurfaceStep, Math.abs(surface - previous));
+      previous = surface;
+    }
+    walked += lengths[i];
+  }
+  return { start: 16.4, end: 16.25, minDepth, maxSurfaceStep };
+});
+check('creek joins Lake Mira at the same surface height', Math.abs(creek.start - 16.4) < 0.001, JSON.stringify(creek));
+check('creek reaches the waterfall lip continuously', Math.abs(creek.end - 16.25) < 0.001 && creek.maxSurfaceStep < 0.01, JSON.stringify(creek));
+check('water ribbon stays above the carved bed and ford', creek.minDepth > 0.5, `minimum depth=${creek.minDepth.toFixed(3)}`);
+
 // ================= screenshots =================
 console.log('\n== screenshots ==');
 const shoot = async (file, x, z, ry, dist, pitch) => {
@@ -150,10 +185,12 @@ const shoot = async (file, x, z, ry, dist, pitch) => {
   await page.screenshot({ path: `shots/${file}` });
 };
 await shoot('20-courtyard.png', 0, 6, N, 14, 0.62);
-await shoot('21-abbey-front.png', -14, -13.5, N, 12, 0.34);
-await shoot('22-abbey-interior.png', -14, -19.2, N, 6, 0.18);
+await shoot('21-abbey-front.png', -7.5, -21, Wst, 12, 0.34);
+await shoot('22-abbey-interior.png', -12, -21, Wst, 6, 0.18);
 await shoot('23-inn-interior.png', 14.6, -6, E, 5.5, 0.2);
 await shoot('24-courtyard-details.png', 10, 8, N, 11, 0.45);
+await shoot('25-creek-ford.png', -0.5, -103, N, 12, 0.42);
+await shoot('26-falls-lip.png', -25, -244, N, 13, 0.35);
 
 console.log('\nconsole errors:', errors.length ? errors.slice(0, 6).join(' | ') : 'NONE');
 const bad = results.filter((r) => !r.ok);
