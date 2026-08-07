@@ -1478,6 +1478,43 @@ export class World {
     return groundHeight(x, z);
   }
 
+  // Shared walkability contract for players, mobs and pets. Callers should
+  // use this instead of inspecting terrain meshes or obstacle geometry.
+  isWalkable(x, z, radius = 0, fromX, fromZ) {
+    if (x < WORLD_BOUNDS.minX + radius || x > WORLD_BOUNDS.maxX - radius
+      || z < WORLD_BOUNDS.minZ + radius || z > WORLD_BOUNDS.maxZ - radius) return false;
+    if (fromX !== undefined && this.blocksTerrainStep(fromX, fromZ, x, z, radius)) return false;
+    if (this.isDeepWater(x, z, radius)) return false;
+    for (const o of this.obstacles) {
+      const dx = x - o.x, dz = z - o.z;
+      const rr = o.r + radius;
+      if (dx * dx + dz * dz >= rr * rr) continue;
+      // If an entity is already inside an obstacle, allow movement that gets
+      // it farther out. This preserves the existing slide/depenetration rule.
+      if (fromX !== undefined) {
+        const fx = fromX - o.x, fz = fromZ - o.z;
+        if (fx * fx + fz * fz < rr * rr && dx * dx + dz * dz >= fx * fx + fz * fz) continue;
+      }
+      return false;
+    }
+    return true;
+  }
+
+  // Mob placement/wander adds the authored open-space rules to walkability:
+  // no town, roads, creek channels, switchbacks, NPC pads or landmarks.
+  // Intentional pairs and boss arenas opt out of route clearance in their data,
+  // while still using this World-owned terrain/obstacle/water contract.
+  isMobSpawnClear(x, z, radius = 0.75, { avoidRoutes = true, forbiddenPoints = [] } = {}) {
+    if (!this.isWalkable(x, z, radius) || this.zoneAt({ x, z }) === 'town') return false;
+    if (avoidRoutes && (
+      pathDist(x, z) < 7 + radius
+      || creekPInfo(x, z).d < 4 + radius
+      || creekLInfo(x, z).d < 4 + radius
+      || descentDist(x, z) < 7 + radius
+    )) return false;
+    return forbiddenPoints.every((point) => Math.hypot(x - point.x, z - point.z) >= (point.r ?? 2) + radius);
+  }
+
   biomeAt(x, z) {
     return biomeAt(x, z);
   }

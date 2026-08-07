@@ -17,6 +17,7 @@ import { MOBS, SPAWN_AREAS } from './data/mobs.js';
 import { NPCS, QUESTS, questsForNpc, isQuestComplete, freshQuestState } from './data/quests.js';
 import { SPELLS, TALENTS, xpToNext, spellsKnownAt } from './data/classes.js';
 import { ITEM_TEMPLATES, makeItem } from './data/items.js';
+import { generateSpawnAnchors } from './data/spawnPositions.js';
 import { useStore } from '../state/store.js';
 
 const INTERACT_RANGE = 4;
@@ -73,6 +74,9 @@ export class Game {
 
   async start(name, cls, save = null) {
     this.world = new World(this.engine.scene);
+    this.spawnForbiddenPoints = Object.values(NPCS).map((npc) => ({
+      x: npc.pos[0], z: npc.pos[2], r: 2.5,
+    }));
     this.floatingText = new FloatingText(this.engine.scene, this.engine.camera);
     this.spellFX = new SpellFX(this.engine.scene);
     this._player = new Player(this, name, cls);
@@ -81,12 +85,17 @@ export class Game {
 
     // Spawn mobs.
     SPAWN_AREAS.forEach((area, areaIndex) => {
-      for (let i = 0; i < area.count; i++) {
-        const a = (i / area.count) * Math.PI * 2 + areaIndex;
-        const r = (0.3 + 0.7 * ((i * 37 % 10) / 10)) * area.radius;
-        const pos = new THREE.Vector3(area.cx + Math.cos(a) * r, 0, area.cz + Math.sin(a) * r);
+      const anchors = generateSpawnAnchors(area, areaIndex, ({ x, z }) => (
+        this.world.zoneAt({ x, z }) === area.zone
+        && this.world.isMobSpawnClear(x, z, 0.75, {
+          avoidRoutes: area.avoidRoutes !== false,
+          forbiddenPoints: this.spawnForbiddenPoints,
+        })
+      ));
+      anchors.forEach(({ x, z }, i) => {
+        const pos = new THREE.Vector3(x, 0, z);
         this.mobs.set(`${areaIndex}_${i}`, new Mob(this, area, areaIndex, i, pos));
-      }
+      });
     });
 
     // NPCs.
@@ -320,23 +329,7 @@ export class Game {
 
   // ---------- collision ----------
   collides(x, z, r, fromX, fromZ) {
-    // Macro terrain boundaries: plateau rim and deep water. World owns both
-    // rules so players, mobs, pets, Charge and Blink share one contract.
-    if (fromX !== undefined && this.world.blocksTerrainStep(fromX, fromZ, x, z, r)) return true;
-    for (const o of this.world.obstacles) {
-      const dx = x - o.x, dz = z - o.z;
-      const rr = o.r + r;
-      if (dx * dx + dz * dz < rr * rr) {
-        // If we're ALREADY inside this obstacle, don't trap the entity —
-        // only block moving deeper into it.
-        if (fromX !== undefined) {
-          const fx = fromX - o.x, fz = fromZ - o.z;
-          if (fx * fx + fz * fz < rr * rr && dx * dx + dz * dz >= fx * fx + fz * fz) continue;
-        }
-        return true;
-      }
-    }
-    return false;
+    return !this.world.isWalkable(x, z, r, fromX, fromZ);
   }
 
   // Push a point out of every obstacle it overlaps, onto the exact contact

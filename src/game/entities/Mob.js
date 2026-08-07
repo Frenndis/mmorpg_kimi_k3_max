@@ -6,6 +6,7 @@ import { buildMob } from './models.js';
 import { killXp } from '../data/classes.js';
 import { rollMobLoot } from '../data/items.js';
 import { MOBS, SPAWN_AREAS } from '../data/mobs.js';
+import { chooseWanderPoint, isWithinSpawnArea } from '../data/spawnPositions.js';
 import { glowTexture } from '../systems/SpellFX.js';
 import { rollAttack } from '../systems/hitTable.js';
 
@@ -372,16 +373,24 @@ export class Mob {
         // Wander.
         this.wanderPause -= dt;
         if (!this.wanderTarget && this.wanderPause <= 0) {
-          const a = Math.random() * Math.PI * 2;
-          const r = 3 + Math.random() * (this.area.radius * 0.5);
-          this.wanderTarget = new THREE.Vector3(
-            this.area.cx + Math.cos(a) * r, 0, this.area.cz + Math.sin(a) * r,
-          );
+          const target = chooseWanderPoint(this.area, this.spawnPos, Math.random, (candidate) => (
+            isWithinSpawnArea(this.area, candidate.x, candidate.z, 0.75)
+            && this.game.world.zoneAt(candidate) === this.area.zone
+            && this.game.world.isMobSpawnClear(candidate.x, candidate.z, 0.5, {
+              avoidRoutes: this.area.avoidRoutes !== false,
+              forbiddenPoints: this.game.spawnForbiddenPoints,
+            })
+            && !this.game.collides(candidate.x, candidate.z, 0.5, this.pos.x, this.pos.z)
+          ));
+          if (target) this.wanderTarget = new THREE.Vector3(target.x, 0, target.z);
         }
         let moving = false;
         if (this.wanderTarget) {
           moving = this._moveToward(this.wanderTarget, 1.2, dt, true);
-          if (!moving) { this.wanderTarget = null; this.wanderPause = 2 + Math.random() * 5; }
+          if (!moving) {
+            this.wanderTarget = null;
+            this.wanderPause = 2 + Math.random() * 5;
+          }
         }
         this.model.animate({ moving, speed: 1.2, attacking: false, casting: false, dead: false, stunned, flinch: this.flinch }, dt, t);
         return;
@@ -440,16 +449,23 @@ export class Mob {
     const step = Math.min(speed * dt, dist);
     const nx = this.pos.x + dir.x * step;
     const nz = this.pos.z + dir.z * step;
+    if (relaxed && !isWithinSpawnArea(this.area, nx, nz, 0.5)) return false;
+    let moved = false;
     if (!this.game.collides(nx, nz, 0.5, this.pos.x, this.pos.z)) {
       this.pos.x = nx;
       this.pos.z = nz;
+      moved = true;
     } else if (!this.game.collides(nx, this.pos.z, 0.5, this.pos.x, this.pos.z)) {
       this.pos.x = nx;
+      moved = true;
     } else if (!this.game.collides(this.pos.x, nz, 0.5, this.pos.x, this.pos.z)) {
       this.pos.z = nz;
+      moved = true;
     }
     this.pos.y = this.game.world.groundHeight(this.pos.x, this.pos.z);
-    return true;
+    // Idle wander clears a target that cannot advance; chase/return preserve
+    // their existing blocked-slide semantics and keep trying next frame.
+    return relaxed ? moved : true;
   }
 
   _faceToward(target, dt, rate) {

@@ -10,11 +10,30 @@ const check = (condition, message) => {
 };
 const finitePoint = (value, length = 2) => Array.isArray(value) && value.length >= length && value.slice(0, length).every(Number.isFinite);
 
+// Spawn ordering is part of the multiplayer contract: changing this snapshot
+// changes `${areaIndex}_${i}` ids even when the mob templates are untouched.
+const expectedSpawnLayout = [
+  'youngWolf:7', 'youngWolf:4', 'valeWolf:7', 'valeWolf:6',
+  'gnawratScavenger:7', 'gnawratScavenger:5', 'gnawratForager:4', 'whiskerfang:1',
+  'mistwoodWolf:5', 'mistwoodWolf:5', 'mistStalker:6', 'mistStalker:5',
+  'windtalonRaptor:6', 'windtalonRaptor:6', 'dawnwardGuardian:4', 'dawnwardGuardian:4', 'amberstepBrute:4',
+  'sunscarScuttler:6', 'sunscarScuttler:5', 'sunscarMarauder:4', 'sunscarSentinel:1',
+  'fenLumen:5', 'fenLumen:4', 'gloamBogmaw:5', 'gloamBogmaw:5',
+  'stormHarrier:5', 'stormHarrier:6', 'stormboundWarden:1',
+  'cragpawLookout:2', 'cragpawLookout:2', 'cragpawLookout:2',
+  'emberBoar:6', 'emberBoar:6', 'charredGnoll:6', 'charredGnoll:6', 'ashSpider:6',
+  'charredGnoll:5', 'karholdRevenant:1', 'mireLumen:5',
+];
+
 check(new Set(QUEST_ORDER).size === QUEST_ORDER.length, 'QUEST_ORDER contains duplicate ids');
 check(QUEST_ORDER.length === Object.keys(QUESTS).length, 'QUEST_ORDER must list every quest exactly once');
 for (const id of Object.keys(QUESTS)) check(QUEST_ORDER.includes(id), `quest ${id} is missing from QUEST_ORDER`);
 
 const spawnedMobIds = new Set(SPAWN_AREAS.map((area) => area.mob));
+check(
+  SPAWN_AREAS.map((area) => `${area.mob}:${area.count}`).join('|') === expectedSpawnLayout.join('|'),
+  'SPAWN_AREAS order/count contract changed; mob ids would no longer be stable',
+);
 const mainLevels = [];
 let plateauQuestXp = 0;
 let beforeDescent = true;
@@ -83,6 +102,17 @@ for (const [index, area] of SPAWN_AREAS.entries()) {
   check(!!MOBS[area.mob], `spawn area ${index} references missing mob ${area.mob}`);
   check(Number.isInteger(area.count) && area.count > 0, `spawn area ${index} has invalid count`);
   check(Number.isFinite(area.radius) && area.radius > 0, `spawn area ${index} has invalid radius`);
+  check(Number.isFinite(area.minSeparation) && area.minSeparation >= 0, `spawn area ${index} has invalid minSeparation`);
+  check(Number.isFinite(area.wanderRadius) && area.wanderRadius > 0, `spawn area ${index} has invalid wanderRadius`);
+  check(area.radius > area.wanderRadius + 0.75, `spawn area ${index} has no anchor margin after wanderRadius`);
+  if (area.count > 1 && area.avoidRoutes !== false) {
+    check(area.minSeparation >= 9 && area.minSeparation <= 12, `open fauna area ${index} should target 9–12m separation`);
+  }
+  if (area.mob === 'youngWolf') {
+    check(area.minSeparation >= 10, `Young Wolf area ${index} needs at least 10m anchor separation`);
+    check(area.wanderRadius >= 3 && area.wanderRadius <= 4, `Young Wolf area ${index} needs 3–4m local wander`);
+    check(area.minSeparation - 2 * area.wanderRadius >= 4.5, `Young Wolf area ${index} theoretical wander separation is too low`);
+  }
   check(Math.abs(area.cx) + area.radius <= 285, `spawn area ${index} exceeds world x bounds`);
   check(area.cz + area.radius <= 60 && area.cz - area.radius >= -1040, `spawn area ${index} exceeds world z bounds`);
 }

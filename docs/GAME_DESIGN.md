@@ -53,6 +53,26 @@ first "dungeon-lite" boss. Five quests carry the player from Rella's Camp
 through the neutral boars, gnoll warband and spider hollow to the Revenant.
 See `PLATEAU_1_15_EXPANSION.md` for the complete route into this region.
 
+### Mob density and placement contract
+
+Mob spawn areas are ordered data. Their counts and the derived ids
+`${areaIndex}_${i}` are stable network/content contracts; new spacing work must
+not reorder the array or silently change a count. At startup, each area creates
+deterministic per-mob anchors with a golden-angle/low-discrepancy sampler and
+deterministic rejection against the World walkability contract. Anchors leave
+room for their local wander radius, stay in the authored zone, and avoid roads,
+water, town, NPC pads and landmark/obstacle clearances. Boss arenas and the
+intentional Descent pairs may opt into their authored exceptions.
+
+Open-fauna areas target roughly 9–12m between anchors. Young Wolves use at least
+12m anchors and a 3m local wander radius, giving a theoretical centre-to-centre
+floor of 6m (`minSeparation - 2 * wanderRadius`) while keeping both starter
+groups reachable from the opening quest. A mob chooses wander targets around its
+own `spawnPos`, not around the shared area centre; every target is rechecked by
+World for area/zone, height, obstacles, blocked terrain and water. Target
+selection happens only when a new destination is chosen, so there is no
+per-frame all-mob separation scan.
+
 ## Classes (pick at character creation)
 
 | Class   | Resource | Fantasy        | Kit (level-learned) |
