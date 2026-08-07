@@ -6,6 +6,7 @@ import { buildWeaponMesh } from '../engine/materials.js';
 import { CLASSES, SPELLS, xpToNext, spellsKnownAt, baseTalentState, TALENTS } from '../data/classes.js';
 import { ITEM_TEMPLATES } from '../data/items.js';
 import { rollAttack } from '../systems/hitTable.js';
+import { WORLD_BOUNDS } from '../world/heightfield.js';
 
 const BACKPEDAL_SPEED = 4.1;
 const RUN_SPEED = 6.2;
@@ -26,7 +27,8 @@ const RANGED_MIN_RANGE = 6;  // inside this a bow cannot be drawn at all (classi
 const ARROW_SPEED = 42;      // m/s — faster than a spell bolt, still readable in flight
 const RANGE_GRACE = 2;       // slack before an in-progress cast breaks on distance
 const LAND_SQUASH = 0.12;    // seconds of knee-bend after touching down
-const BOUND_X = 170, BOUND_Z_MIN = -555, BOUND_Z_MAX = 20;
+const BOUND_X_MIN = WORLD_BOUNDS.minX, BOUND_X_MAX = WORLD_BOUNDS.maxX;
+const BOUND_Z_MIN = WORLD_BOUNDS.minZ, BOUND_Z_MAX = WORLD_BOUNDS.maxZ;
 
 export class Player {
   constructor(game, name, cls) {
@@ -708,7 +710,7 @@ export class Player {
       const nx = this.pos.x + dir.x * s;
       const nz = this.pos.z + dir.z * s;
       if (g.collides(nx, nz, MOVE_RADIUS, this.pos.x, this.pos.z)) break;
-      this.pos.x = THREE.MathUtils.clamp(nx, -BOUND_X, BOUND_X);
+      this.pos.x = THREE.MathUtils.clamp(nx, BOUND_X_MIN, BOUND_X_MAX);
       this.pos.z = THREE.MathUtils.clamp(nz, BOUND_Z_MIN, BOUND_Z_MAX);
       travelled += s;
     }
@@ -868,7 +870,7 @@ export class Player {
       // Push back out of local circular props. A glancing run at a tree scrapes
       // past it while the macro sweep above protects cliffs and deep water.
       g.depenetrate(this.pos, MOVE_RADIUS);
-      this.pos.x = THREE.MathUtils.clamp(this.pos.x, -BOUND_X, BOUND_X);
+      this.pos.x = THREE.MathUtils.clamp(this.pos.x, BOUND_X_MIN, BOUND_X_MAX);
       this.pos.z = THREE.MathUtils.clamp(this.pos.z, BOUND_Z_MIN, BOUND_Z_MAX);
       if (!this.grounded && dt > 0) {
         // Airborne momentum is derived from what actually happened, not from

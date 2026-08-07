@@ -17,14 +17,18 @@ ding level 2, and feel every inch of growth.
 
 ## The World
 
-### Zone 1: The Dawnreach Plateau (starting zone, levels 1–5/early 6)
-A high mesa (y≈18) — BOTW Great Plateau style. Its rim overlooks the burnt
-lowland: the future is visible from the start. Contains:
+### Zone 1: The Dawnreach Plateau (starting region, levels 1–15)
+A broad multi-biome mesa whose terraces range from low wet basins to exposed
+highlands. Its rim overlooks the burnt lowland: the future is visible from the
+start, but the descent is the earned finale of the opening campaign. The full
+spatial, quest and balance contract lives in `PLATEAU_1_15_EXPANSION.md`.
+Contains:
 - **Dawnshire Abbey** (starting town, south-center): the enterable abbey sits
   west of the main road with Sister Anna at its altar; the enterable inn sits
   east of the plaza with Innkeeper Mae inside. Marshal Dain, vendor and trainer
   remain in the open courtyard. Player spawn (0, 10).
-- **The Vale fields**: rolling green hills, pines, wolves.
+- **Dawnmeadow, Mistwood, Amberstep, Gloamfen, Sunscar and Crownspire**:
+  connected biomes with distinct elevation, palette, ecology and level bands.
 - **Lake Mira**: lake with a shrine islet (side quest, stepping stones) —
   the BOTW discovery beat.
 - **Eastvale Logging Hamlet**: lodge, tents, mill yard and Logger Mina;
@@ -33,18 +37,19 @@ lowland: the future is visible from the start. Contains:
 - **The Fall of Mira**: the creek pours off the rim beside the descent.
 - **Watch Post**: Watcher Torvald at the top of the descent.
 
-### The Descent (level 6)
-A switchback ramp carved into the cliff face (18 → 0 over ~150m, ~12% grade).
+### The Descent (level 15–16)
+A switchback ramp carved into the cliff face (Crownspire → lowland over
+~150m, with a controlled carriageway grade).
 Beats: watch post + waterfall at the top, a broken merchant cart with Cragpaw
 Lookouts mid-way, Rella's Camp at the bottom (respawn bind). The cliff band is
 blocked to movement everywhere except the descent.
 
-### Zone 2: The Emberwild (outer world, levels 6–10)
+### Zone 2: The Emberwild (outer world, levels 16–20)
 Reached by walking the Descent. Burned-orange forest, tougher mobs (Ember
 Boar, Charred Gnoll, Ash Spider), the ruins of **Karhold Keep** with the
-first "dungeon-lite" boss. Four quests carry the player from Rella's Camp
+first "dungeon-lite" boss. Five quests carry the player from Rella's Camp
 through the neutral boars, gnoll warband and spider hollow to the Revenant.
-See docs/ZONE_REWORK.md for the full route.
+See `PLATEAU_1_15_EXPANSION.md` for the complete route into this region.
 
 ## Classes (pick at character creation)
 
@@ -179,7 +184,7 @@ one tier later, with the Vale Wolves.
 - Pulled mobs leash on the normal rules from wherever they were standing.
 - **Neutral** mobs (`neutral: true`) never proximity-aggro and never answer or
   send a shout. They fight back when struck and nothing else. The **Ember Boar**
-  is the roster's neutral: the first thing beyond the gate that will let you walk
+  is the roster's neutral: the first thing below the plateau that will let you walk
   right past it, and the lesson that "it did not attack me" is a choice you make.
 
 ## Progression
@@ -193,19 +198,25 @@ one tier later, with the Vale Wolves.
 
 ## Quests (starting chain — plateau flow)
 
-1. **"A Threat Within"** — Kill 4 Young Wolves. (Marshal Dain, Abbey)
-2. **"Wolf Pelts for the Abbey"** — Collect 6 Vale Wolf Pelts. (Dain)
-3. **"The Logger's Plight"** — Breadcrumb to Logger Mina at Eastvale. (Dain → Mina)
-4. **"Gnawrats in the Log Piles"** — Kill 6 Gnawrat Scavengers. (Mina)
-5. **"The Shrine in the Lake"** — SIDE: explore the Lake Mira islet. (Anna)
-6. **"Chief Whiskerfang"** — Burrow boss; return to Anna for a class-compatible green weapon. (Mina → Anna)
-7. **"The Long Road Down"** — Report to Watcher Torvald at the watch post. (Dain → Torvald)
-8. **"Ambush on the Switchbacks"** — Kill 4 Cragpaw Lookouts mid-descent. (Torvald → Rella)
-9. **"Into the Emberwild"** — Find Scout Vex, scout Karhold Keep. (Rella)
-10. **"Embers on the Road"** — Cull 6 neutral Ember Boars; teaches deliberate pulls. (Rella)
-11. **"Break the Warband"** — Kill 6 Charred Gnolls and report forward. (Rella → Vex)
-12. **"Silken Ash"** — Clear 6 Ash Spiders from the western retreat. (Vex)
-13. **"The Fall of Karhold"** — Defeat the Karhold Revenant; return to Rella. (Vex → Rella)
+The 20-quest main spine crosses every plateau biome before the descent:
+
+1. **Dawnmeadow (1–5):** A Threat Within → Wolf Pelts → The Logger's
+   Plight → Gnawrats in the Log Piles → Chief Whiskerfang.
+2. **Lake Mira and Mistwood (5–7):** Mira's Warning → The Mistwood Trail →
+   Roots in the Mist.
+3. **Amberstep (7–10):** The Amberstep Signal → Talons on the Rise → Shards
+   of the Beacon.
+4. **Sunscar and Gloamfen (10–13):** Road to Sunscar → Echoes of Sunscar →
+   The Sentinel Below → Gloamward → Lights in the Fen.
+5. **Crownspire (13–15):** Crownward Bound → Storm at Crownwatch → Warden
+   of the Peak → The Long Road Down.
+
+Six optional discoveries branch from that spine: The Shrine in the Lake, A Map
+from Above, Mirebloom Remedy, Stones That Remember, The Lost Patrol and The
+Crown's View. The descent/Emberwild continuation is Ambush on the Switchbacks →
+Into the Emberwild → Embers on the Road → Break the Warband → Silken Ash → The
+Fall of Karhold. Exact objectives, rewards and level bands are maintained in
+`PLATEAU_1_15_EXPANSION.md` and `src/game/data/quests.js`.
 
 ## Systems checklist
 

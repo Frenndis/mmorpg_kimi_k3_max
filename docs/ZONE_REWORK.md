@@ -1,4 +1,7 @@
-# ZONE REWORK — The Dawnreach Plateau (design for review)
+# ZONE REWORK — The Dawnreach Plateau (legacy level 1–10 implementation)
+
+> Superseded for current implementation by `PLATEAU_1_15_EXPANSION.md`. This
+> document remains as the history and rationale for the first plateau rework.
 
 Replaces the walled starting zone with a BOTW-style plateau. The player starts
 on a high mesa, learns the game up there, then takes a switchback descent down

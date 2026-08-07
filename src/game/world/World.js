@@ -12,27 +12,28 @@ import {
 } from '../engine/materials.js';
 import { SPAWN_AREAS } from '../data/mobs.js';
 import {
-  groundHeight, smoothstep, plateauEdgeDist, descentDist,
+  groundHeight, smoothstep, plateauEdgeDist, descentDist, biomeAt, biomeWeightsAt,
   pathDist, emberRoadDist, creekPInfo, creekLInfo, creekPBedY,
-  CREEK_P_POINTS, CREEK_L_POINTS,
-  PLATEAU_H, LAKE, ISLET, STEPPING_STONES, FALLS_LIP,
+  CREEK_P_POINTS, CREEK_L_POINTS, DESCENT_POINTS,
+  WORLD_BOUNDS, PLATEAU_H, LAKE, ISLET, STEPPING_STONES, FALLS_LIP,
 } from './heightfield.js';
 
-const BURROW = { x: 114, z: -184 }; // mound; spawn camp centered near (100,-180)
-const KEEP = { x: 0, z: -480 };
-const WATCH = { x: -18, z: -244 };  // watch post / descent entrance
-const RELLA = { x: 0, z: -310 };    // bottom camp
-const EASTVALE = { x: 120, z: -150 };
-const CART = { x: -14, z: -284 };   // broken cart turnout (mid-descent)
+const BURROW = { x: 200, z: -270 };
+const KEEP = { x: 0, z: -985 };
+const WATCH = { x: -20, z: -650 };
+const RELLA = { x: 0, z: -835 };
+const VEX = { x: 60, z: -920 };
+const EASTVALE = { x: 165, z: -220 };
+const CART = { x: DESCENT_POINTS[3][0], z: DESCENT_POINTS[3][1] };
 
 // Zone atmosphere palettes (fog color == sky horizon color, per the bible).
 const ATMO_VALE = {
   top: new THREE.Color(0x2f6bb3), horizon: new THREE.Color(0xbfd9e8),
-  bottom: new THREE.Color(0x6b7f6a), density: 0.0035,
+  bottom: new THREE.Color(0x6b7f6a), density: 0.0018,
 };
 const ATMO_EMBER = {
   top: new THREE.Color(0x3d3350), horizon: new THREE.Color(0xc98a5e),
-  bottom: new THREE.Color(0x4a3428), density: 0.0044,
+  bottom: new THREE.Color(0x4a3428), density: 0.0028,
 };
 
 const rand = (a, b) => a + Math.random() * (b - a);
@@ -79,6 +80,8 @@ function withColor(geo, hex) {
   geo.setAttribute('color', new THREE.BufferAttribute(arr, 3));
   return geo;
 }
+
+const nonIndexed = (geo) => (geo.index ? geo.toNonIndexed() : geo);
 
 // Gabled roof / tent prism: ridge along x, base w(x) × d(z), height h.
 function gableRoofGeo(w, h, d) {
@@ -173,6 +176,7 @@ export class World {
     this._buildTown();
     this._buildWatchPost();
     this._buildCamps();
+    this._buildBiomeLandmarks();
     this._buildShrine();
     this._buildBurrow();
     this._buildKeep();
@@ -247,17 +251,20 @@ export class World {
           gl_FragColor = vec4(col, 1.0);
         }`,
     });
-    this._sky = new THREE.Mesh(new THREE.SphereGeometry(520, 32, 16), this._skyMat);
+    this._sky = new THREE.Mesh(new THREE.SphereGeometry(1100, 32, 16), this._skyMat);
     this._sky.renderOrder = -10;
     this.group.add(this._sky);
   }
 
   // --------------------------------------------------------------- terrain
   _buildTerrain() {
-    // Covers x±175, z +65..-565 (plateau boundary south edge is z=+50 + band).
-    const geo = new THREE.PlaneGeometry(350, 630, 175, 315);
+    // Three-metre sampling holds the expanded 590x1120m region near the old
+    // triangle budget while preserving road shoulders and creek channels.
+    const width = WORLD_BOUNDS.maxX - WORLD_BOUNDS.minX + 20;
+    const depth = WORLD_BOUNDS.maxZ - WORLD_BOUNDS.minZ + 20;
+    const geo = new THREE.PlaneGeometry(width, depth, 196, 373);
     geo.rotateX(-Math.PI / 2);
-    geo.translate(0, 0, -250);
+    geo.translate(0, 0, (WORLD_BOUNDS.maxZ + WORLD_BOUNDS.minZ) / 2);
     const pos = geo.attributes.position;
     for (let i = 0; i < pos.count; i++) {
       pos.setY(i, groundHeight(pos.getX(i), pos.getZ(i)));
@@ -290,14 +297,25 @@ export class World {
     const nrm = g.attributes.normal;
     const colors = new Float32Array(pos.count * 3);
     const c = new THREE.Color();
-    const grassA = new THREE.Color(0x5d8f3e), grassB = new THREE.Color(0x7fae54);
-    const dryGrass = new THREE.Color(0x8a9a4a), mud = new THREE.Color(0x6f6248);
+    const grassA = new THREE.Color(0x62a34b), grassB = new THREE.Color(0x86bd61);
+    const mistA = new THREE.Color(0x315b3d), mistB = new THREE.Color(0x4f7650);
+    const amberA = new THREE.Color(0xa89143), amberB = new THREE.Color(0xc2a650);
+    const fenA = new THREE.Color(0x3e5139), fenB = new THREE.Color(0x596247);
+    const sunA = new THREE.Color(0x9b6636), sunB = new THREE.Color(0xbc8449);
+    const crownA = new THREE.Color(0x6d776e), crownB = new THREE.Color(0x879080);
+    const dryGrass = new THREE.Color(0x8a9a4a), mud = new THREE.Color(0x514c3b);
     const dirtVale = new THREE.Color(0xa8895e), dirtEmber = new THREE.Color(0x7a6a58);
     const rockVale = new THREE.Color(0x7d7a72), rockEmber = new THREE.Color(0x4a4340);
     const emberA = new THREE.Color(0x74502f), emberB = new THREE.Color(0x8a5c33);
     const ash = new THREE.Color(0x5e564d), cobble = new THREE.Color(0x98928a);
     const sand = new THREE.Color(0xa89060);
     const tmp = new THREE.Color();
+    const addWeighted = (a, b, weight, mix) => {
+      tmp.lerpColors(a, b, mix);
+      c.r += tmp.r * weight;
+      c.g += tmp.g * weight;
+      c.b += tmp.b * weight;
+    };
 
     for (let i = 0; i < pos.count; i += 3) {
       const x = (pos.getX(i) + pos.getX(i + 1) + pos.getX(i + 2)) / 3;
@@ -310,9 +328,21 @@ export class World {
       const edge = plateauEdgeDist(x, z);
       const ew = smoothstep(2, 14, edge); // 0 plateau top -> 1 lowland
 
-      // Base grass (plateau) / scorched palette (below)
-      c.lerpColors(grassA, grassB, n1);
-      if (n2 > 0.72) c.lerp(dryGrass, (n2 - 0.72) * 2);
+      // Biome palettes blend through the same geographic weights as height;
+      // there are no rectangular color seams at content boundaries.
+      const w = biomeWeightsAt(x, z);
+      if (w.emberwild > 0) {
+        c.lerpColors(crownA, crownB, n1);
+      } else {
+        c.setRGB(0, 0, 0);
+        addWeighted(grassA, grassB, w.dawnmeadow, n1);
+        addWeighted(mistA, mistB, w.mistwood, n1);
+        addWeighted(amberA, amberB, w.amberstep, n1);
+        addWeighted(fenA, fenB, w.gloamfen, n1);
+        addWeighted(sunA, sunB, w.sunscar, n1);
+        addWeighted(crownA, crownB, w.crownspire, n1);
+      }
+      if (n2 > 0.78 && w.dawnmeadow > 0.5) c.lerp(dryGrass, (n2 - 0.78) * 1.5);
       tmp.lerpColors(emberA, emberB, n1);
       if (n2 > 0.6) tmp.lerp(ash, Math.min(1, (n2 - 0.6) * 2.5));
       c.lerp(tmp, ew);
@@ -329,8 +359,8 @@ export class World {
       const cld = creekLInfo(x, z).d;
       if (cld < 5) c.lerp(mud, (1 - smoothstep(2.5, 5, cld)) * 0.7);
       const lakeD = Math.hypot(x - LAKE.x, z - LAKE.z);
-      if (lakeD < 29 && y < LAKE.water + 0.5) {
-        c.lerp(sand, (1 - smoothstep(24, 29, lakeD)) * 0.85);
+      if (lakeD < LAKE.r + 1 && y < LAKE.water + 0.5) {
+        c.lerp(sand, (1 - smoothstep(LAKE.surfaceR - 3, LAKE.r + 1, lakeD)) * 0.85);
       }
 
       // Dirt roads (plateau tan -> lowland ash) + descent carriageway
@@ -397,7 +427,8 @@ export class World {
       dx /= l; dz /= l;
       const t = lens[i] / total;
       const y = yOfT(t);
-      positions.push(px - dz * width / 2, y, pz + dx * width / 2, px + dz * width / 2, y, pz - dx * width / 2);
+      const w = typeof width === 'function' ? width(t) : width;
+      positions.push(px - dz * w / 2, y, pz + dx * w / 2, px + dz * w / 2, y, pz - dx * w / 2);
       uvs.push(0, lens[i] * 0.12, 1, lens[i] * 0.12);
       if (i < points.length - 1) {
         const a = i * 2;
@@ -432,8 +463,8 @@ export class World {
     const mat = this._waterMaterial();
     this._waterTex = mat.map;
 
-    // Lake Mira surface (y=16.4; bed carved to 15.5 in the heightfield).
-    const lake = new THREE.Mesh(new THREE.CircleGeometry(25, 36), mat);
+    // Lake Mira's lower blue basin.
+    const lake = new THREE.Mesh(new THREE.CircleGeometry(LAKE.surfaceR, 48), mat);
     lake.rotation.x = -Math.PI / 2;
     lake.position.set(LAKE.x, LAKE.water, LAKE.z);
     lake.renderOrder = 2;
@@ -441,11 +472,16 @@ export class World {
 
     // Plateau creek: ribbon follows the SAMPLED bed profile from the
     // heightfield (bed + 0.8), sampled every ~2m, inside the carved channel.
-    // This meets Lake Mira at 16.4 and reaches the waterfall lip at 16.25.
+    // It widens visibly through Gloamfen before narrowing at the falls.
     const creekPts = this._arcSamples(CREEK_P_POINTS, 2);
-    this.group.add(this._ribbon(creekPts, 2.2, (t) => creekPBedY(t) + 0.8, mat));
+    this.group.add(this._ribbon(
+      creekPts,
+      (t) => 2.5 + 2.8 * smoothstep(0.48, 0.67, t) * (1 - smoothstep(0.84, 0.96, t)),
+      (t) => creekPBedY(t) + 0.8,
+      mat,
+    ));
 
-    // Waterfall: vertical streaked plane from the lip (16.4) to the pool (0.2).
+    // Waterfall: vertical streaked plane from Crownspire's ravine to the pool.
     const fallsTex = canvasTexture(128, (ctx, s) => {
       ctx.fillStyle = '#4a8aaa';
       ctx.fillRect(0, 0, s, s);
@@ -468,26 +504,28 @@ export class World {
       color: 0xbfe0ee, map: fallsTex, transparent: true, opacity: 0.85,
       roughness: 0.25, metalness: 0.05, side: THREE.DoubleSide, depthWrite: false,
     });
-    const falls = new THREE.Mesh(new THREE.PlaneGeometry(4.5, LAKE.water - 0.2), fallsMat);
-    falls.position.set(FALLS_LIP.x, (LAKE.water + 0.2) / 2, FALLS_LIP.z - 2.2);
+    const fallsTop = creekPBedY(1) + 0.8;
+    const poolY = 0.35;
+    const falls = new THREE.Mesh(new THREE.PlaneGeometry(5.5, fallsTop - poolY), fallsMat);
+    falls.position.set(FALLS_LIP.x, (fallsTop + poolY) / 2, FALLS_LIP.z - 2.5);
     falls.renderOrder = 2;
     this.group.add(falls);
     // Small lip sheet connecting the creek end to the falls top.
-    const lip = new THREE.Mesh(new THREE.PlaneGeometry(4.5, 2.6), mat);
+    const lip = new THREE.Mesh(new THREE.PlaneGeometry(5.5, 3), mat);
     lip.rotation.x = -Math.PI / 2;
-    lip.position.set(FALLS_LIP.x, LAKE.water - 0.12, FALLS_LIP.z - 1.2);
+    lip.position.set(FALLS_LIP.x, fallsTop - 0.12, FALLS_LIP.z - 1.4);
     lip.renderOrder = 2;
     this.group.add(lip);
 
-    // Lowland pool at the falls base (y≈0.2) + creek ribbon heading north.
-    const pool = new THREE.Mesh(new THREE.CircleGeometry(5, 20), mat);
+    // Lowland pool at the falls base + creek ribbon through Emberwild.
+    const pool = new THREE.Mesh(new THREE.CircleGeometry(6, 24), mat);
     pool.rotation.x = -Math.PI / 2;
-    pool.position.set(-33, 0.2, -261);
+    pool.position.set(CREEK_L_POINTS[0][0], poolY, CREEK_L_POINTS[0][1]);
     pool.renderOrder = 2;
     this.group.add(pool);
-    // Lowland creek: sampled every ~2m, water at 0.2 (bed carved to ≈-0.3).
+    // Lowland creek: sampled every ~2m, bed carved below the surface.
     const lowPts = this._arcSamples(CREEK_L_POINTS, 2);
-    this.group.add(this._ribbon(lowPts, 2.4, () => 0.2, mat));
+    this.group.add(this._ribbon(lowPts, 2.8, () => poolY, mat));
   }
 
   // ------------------------------------------------------------------- town
@@ -673,13 +711,13 @@ export class World {
     W.add(BOX, 2.65, py + 2.0, -2, { sx: 1.3, sy: 0.22, sz: 0.06, ry: Math.PI / 2 });   // Eastvale (east)
     W.add(BOX, 2, py + 1.7, -2.65, { sx: 1.3, sy: 0.22, sz: 0.06 });                    // Watch Post (north)
 
-    // === Signpost at the road fork (6,-140): Abbey / Eastvale / Watch Post ===
-    const sy = groundHeight(8, -142);
-    W.add(CYL6, 8, sy + 1.3, -142, { sx: 0.1, sy: 2.6, sz: 0.1 });
-    W.add(BOX, 8.55, sy + 2.3, -142, { sx: 1.3, sy: 0.22, sz: 0.06, ry: Math.PI / 2 + 0.5 });   // Abbey (south)
-    W.add(BOX, 7.4, sy + 2.0, -142, { sx: 1.3, sy: 0.22, sz: 0.06, ry: Math.PI / 2 - 0.6 });   // Eastvale (east)
-    W.add(BOX, 8.4, sy + 1.7, -142, { sx: 1.3, sy: 0.22, sz: 0.06, ry: -Math.PI / 2 + 0.2 });  // Watch Post (north)
-    this.obstacles.push({ x: 8, z: -142, r: 0.3 });
+    // Lake Mira fork: Eastvale/highland east, Mistwood loop west.
+    const sy = groundHeight(42, -133);
+    W.add(CYL6, 42, sy + 1.3, -133, { sx: 0.1, sy: 2.6, sz: 0.1 });
+    W.add(BOX, 42.55, sy + 2.3, -133, { sx: 1.3, sy: 0.22, sz: 0.06, ry: Math.PI / 2 + 0.45 });
+    W.add(BOX, 41.4, sy + 2.0, -133, { sx: 1.3, sy: 0.22, sz: 0.06, ry: Math.PI / 2 - 0.75 });
+    W.add(BOX, 42.4, sy + 1.7, -133.5, { sx: 1.3, sy: 0.22, sz: 0.06, ry: -Math.PI / 2 + 0.1 });
+    this.obstacles.push({ x: 42, z: -133, r: 0.3 });
   }
 
   _addTorch(x, y, z) {
@@ -769,7 +807,7 @@ export class World {
   // ------------------------------------------------------------ watch post
   _buildWatchPost() {
     const W = this._wood, I = this._iron;
-    const tx = -26, tz = -246; // tower; descent + NPC spots stay obstacle-clear
+    const tx = -31, tz = -651; // tower beside Crownwatch's NPC/arena clearing
     const y = groundHeight(tx, tz);
     // 4 splayed legs
     for (const [dx, dz] of [[-1.2, -1.2], [1.2, -1.2], [-1.2, 1.2], [1.2, 1.2]]) {
@@ -797,33 +835,33 @@ export class World {
     this._flameAt(tx, y + 7.05, tz, 0.7);
     this.obstacles.push({ x: tx, z: tz, r: 1.9 });
 
-    this._addBrazier(-14, -249, true); // point light at the descent entrance
+    this._addBrazier(-11, -663, true);
     const tex = bannerTexture('#2a4a8a', '#d8c060');
-    W.add(CYL6, -24, groundHeight(-24, -242) + 1.8, -242, { sx: 0.07, sy: 3.6, sz: 0.07 });
-    this._addBanner(-23.9, groundHeight(-24, -242) + 3.5, -242, 0.4, tex);
-    this.obstacles.push({ x: -24, z: -242, r: 0.3 });
+    W.add(CYL6, -27, groundHeight(-27, -641) + 1.8, -641, { sx: 0.07, sy: 3.6, sz: 0.07 });
+    this._addBanner(-26.9, groundHeight(-27, -641) + 3.5, -641, 0.4, tex);
+    this.obstacles.push({ x: -27, z: -641, r: 0.3 });
   }
 
   // ------------------------------------------------------------------ camps
   _buildCamps() {
-    // --- Rella's camp (0,-310), descent bottom ---
-    this._tent(7, -314, 0.5);
-    this._campfire(1, -303, true, true);
+    // --- Rella's camp (0,-835), at the foot of the descent ---
+    this._tent(8, -842, 0.5);
+    this._campfire(1, -830, true, true);
     const tex = bannerTexture('#2a4a8a', '#d8c060');
-    this._wood.add(CYL6, 5, groundHeight(5, -306) + 1.8, -306, { sx: 0.07, sy: 3.6, sz: 0.07 });
-    this._addBanner(5.1, groundHeight(5, -306) + 3.5, -306, -0.3, tex);
-    this.obstacles.push({ x: 5, z: -306, r: 0.3 });
-    const cy1 = groundHeight(-6, -307);
-    this._wood.add(BOX, -6, cy1 + 0.4, -307, { s: 0.8 });
-    this._wood.add(BOX, -6.7, cy1 + 0.35, -306.4, { s: 0.6, ry: 0.5 });
-    this.obstacles.push({ x: -6, z: -307, r: 0.9 });
+    this._wood.add(CYL6, 6, groundHeight(6, -832) + 1.8, -832, { sx: 0.07, sy: 3.6, sz: 0.07 });
+    this._addBanner(6.1, groundHeight(6, -832) + 3.5, -832, -0.3, tex);
+    this.obstacles.push({ x: 6, z: -832, r: 0.3 });
+    const cy1 = groundHeight(-7, -837);
+    this._wood.add(BOX, -7, cy1 + 0.4, -837, { s: 0.8 });
+    this._wood.add(BOX, -7.7, cy1 + 0.35, -836.4, { s: 0.6, ry: 0.5 });
+    this.obstacles.push({ x: -7, z: -837, r: 0.9 });
 
-    // --- Eastvale logging camp (120,-150); NPC Logger Mina at (120,-150) ---
-    this._tent(114, -145, 0.9);
-    this._tent(126, -146, -0.7);
-    this._campfire(120, -156, true, true);
+    // --- Eastvale logging hamlet (165,-220) ---
+    this._tent(157, -215, 0.9);
+    this._tent(170, -212, -0.7);
+    this._campfire(165, -228, true, true);
     // Log piles
-    for (const [lx, lz, ry] of [[112, -154, 0.2], [128, -155, 1.1]]) {
+    for (const [lx, lz, ry] of [[155, -229, 0.2], [176, -230, 1.1]]) {
       const ly = groundHeight(lx, lz);
       for (let i = 0; i < 3; i++) {
         this._wood.add(CYL8, lx, ly + 0.25 + (i === 2 ? 0.42 : 0), lz + (i - 1) * 0.42, {
@@ -833,7 +871,7 @@ export class World {
       this.obstacles.push({ x: lx, z: lz, r: 1.3 });
     }
     // Stumps
-    for (const [sx, sz] of [[116, -143], [124, -142], [120, -144]]) {
+    for (const [sx, sz] of [[160, -211], [169, -209], [165, -212]]) {
       const gy = groundHeight(sx, sz);
       this._wood.add(CYL8, sx, gy + 0.3, sz, { sx: 0.45, sy: 0.6, sz: 0.45 });
       this.obstacles.push({ x: sx, z: sz, r: 0.7 });
@@ -841,7 +879,7 @@ export class World {
 
     // A permanent timber lodge turns Eastvale from a temporary work camp into
     // a small hamlet. Its door faces west into the tents and fire circle.
-    const lodgeX = 136, lodgeZ = -151;
+    const lodgeX = 182, lodgeZ = -220;
     const lodgeY = groundHeight(lodgeX, lodgeZ);
     this._wood.add(BOX, lodgeX, lodgeY + 1.7, lodgeZ, { sx: 7, sy: 3.4, sz: 5.5 });
     this._roof.add(gableRoofGeo(8, 2.6, 6.5), lodgeX, lodgeY + 3.4, lodgeZ);
@@ -862,6 +900,64 @@ export class World {
     this._wood.add(CYL6, kx + 1.9, ky + 0.35, kz - 0.6, { sx: 0.06, sy: 1.6, sz: 0.06, rz: 1.2 }); // shaft
     this._wood.add(BOX, kx - 0.6, ky + 0.25, kz + 1.6, { s: 0.55, ry: 0.7, rz: 0.3 }); // spilled crates
     this._wood.add(BOX, kx + 0.5, ky + 0.2, kz + 2.1, { s: 0.45, ry: 1.9 });
+  }
+
+  // ------------------------------------------------------ biome landmarks
+  // Large primitive silhouettes keep the long routes readable without asset
+  // files: map perch, Dawnward beacon, Sunscar stones and the final crown fire.
+  _buildBiomeLandmarks() {
+    const S = this._stone, W = this._wood, I = this._iron;
+
+    // Pell's cartographer perch, deliberately just off the Mistwood road.
+    const px = -190, pz = -285, py = groundHeight(px, pz);
+    S.add(CYL8, px, py + 0.35, pz, { sx: 3.4, sy: 0.7, sz: 3.4 });
+    W.add(BOX, px, py + 1.05, pz, { sx: 2.3, sy: 0.12, sz: 1.5, ry: 0.25 });
+    for (const [dx, dz] of [[-0.9, -0.5], [0.9, -0.5], [-0.9, 0.5], [0.9, 0.5]]) {
+      W.add(CYL6, px + dx, py + 0.55, pz + dz, { sx: 0.07, sy: 1.1, sz: 0.07 });
+    }
+    const pellTex = bannerTexture('#365b59', '#d8cf9a');
+    W.add(CYL6, px - 2.4, py + 2.5, pz, { sx: 0.08, sy: 5, sz: 0.08 });
+    this._addBanner(px - 2.3, py + 4.8, pz, 0.2, pellTex, 1, 1.5);
+    this.obstacles.push({ x: px, z: pz, r: 1.5 }, { x: px - 2.4, z: pz, r: 0.3 });
+
+    // Amberstep Dawnward beacon. The quest point (105,-345) and road remain
+    // clear; the tower stands on its eastern shoulder and reads across Mira.
+    const bx = 112, bz = -351, by = groundHeight(bx, bz);
+    for (let i = 0; i < 3; i++) {
+      S.add(CYL8, bx, by + i * 0.5 + 0.25, bz, { sx: 3.3 - i * 0.55, sy: 0.5, sz: 3.3 - i * 0.55 });
+    }
+    for (const [dx, dz] of [[-1.35, -1.35], [1.35, -1.35], [-1.35, 1.35], [1.35, 1.35]]) {
+      S.add(CYL8, bx + dx, by + 4.4, bz + dz, { sx: 0.32, sy: 7.2, sz: 0.32 });
+    }
+    I.add(CYL8, bx, by + 8.1, bz, { sx: 1.15, sy: 0.7, sz: 1.15 });
+    this._flameAt(bx, by + 9.05, bz, 1.6);
+    this.obstacles.push({ x: bx, z: bz, r: 2.7 });
+
+    // Sunscar ruin groups form a visible chain between Orin and the Sentinel.
+    const monoliths = [[77, -447, 6.8], [104, -456, 9], [132, -543, 7.5], [159, -553, 10]];
+    for (const [mx, mz, h] of monoliths) {
+      const my = groundHeight(mx, mz);
+      S.add(BOX, mx, my + h / 2 - 0.25, mz, {
+        sx: 1.5, sy: h, sz: 2.2, ry: (mx + mz) * 0.013, rz: Math.sin(mx) * 0.045,
+      });
+      S.add(BOX, mx + 1.6, my + 0.35, mz + 1.1, { sx: 1.4, sy: 0.7, sz: 1.1, ry: mx * 0.03 });
+      this.obstacles.push({ x: mx, z: mz, r: 1.35 });
+    }
+
+    // Crownspire's final Dawnward fire, offset behind the Warden arena.
+    const cx = 35, cz = -674, cy = groundHeight(cx, cz);
+    S.add(CYL8, cx, cy + 0.45, cz, { sx: 3.2, sy: 0.9, sz: 3.2 });
+    S.add(CYL8, cx, cy + 2.5, cz, { sx: 1.05, sy: 4.1, sz: 1.05 });
+    I.add(CYL8, cx, cy + 4.8, cz, { sx: 1.35, sy: 0.7, sz: 1.35 });
+    this._flameAt(cx, cy + 5.75, cz, 1.75);
+    this.obstacles.push({ x: cx, z: cz, r: 1.8 });
+
+    // A small cairn makes the eastern Crown's optional overlook legible.
+    for (let i = 0; i < 4; i++) {
+      const ox = 150, oz = -630, oy = groundHeight(ox, oz);
+      S.add(CYL8, ox, oy + 0.25 + i * 0.45, oz, { sx: 1.5 - i * 0.25, sy: 0.45, sz: 1.5 - i * 0.25 });
+    }
+    this.obstacles.push({ x: 150, z: -630, r: 1.2 });
   }
 
   // ----------------------------------------------------------------- shrine
@@ -1004,7 +1100,7 @@ export class World {
   _buildParapet() {
     const pts = [];
     // Walk the raw descent polyline at ~3m arc steps.
-    const raw = [[-18, -240], [-20, -252], [-52, -268], [-14, -284], [-40, -300], [0, -316], [4, -322]];
+    const raw = DESCENT_POINTS;
     for (let i = 0; i < raw.length - 1; i++) {
       const [ax, az] = raw[i], [bx, bz] = raw[i + 1];
       const len = Math.hypot(bx - ax, bz - az);
@@ -1017,7 +1113,7 @@ export class World {
     for (const [px, pz, ry] of pts) {
       // Skip turnouts.
       let dTurn = Infinity;
-      for (const tp of [[-52, -268], [-14, -284], [-40, -300]]) {
+      for (const tp of [DESCENT_POINTS[2], DESCENT_POINTS[3], DESCENT_POINTS[4]]) {
         dTurn = Math.min(dTurn, Math.hypot(px - tp[0], pz - tp[1]));
       }
       if (dTurn < 8) continue;
@@ -1035,15 +1131,18 @@ export class World {
 
   // ------------------------------------------------------------- vegetation
   _clearForProp(x, z, { path = 6, creek = 5, spawnPad = 2, descent = 7 } = {}) {
-    if (Math.abs(x) > 168) return false;
+    if (x < WORLD_BOUNDS.minX + 8 || x > WORLD_BOUNDS.maxX - 8) return false;
     if (x > -30 && x < 27 && z > -31 && z < 25) return false;               // courtyard + abbey
     if (Math.hypot(x - BURROW.x, z - BURROW.z) < 10.5) return false;        // burrow mound
     if (Math.hypot(x - KEEP.x, z - KEEP.z) < 17.5) return false;            // keep walls
     if (Math.hypot(x - EASTVALE.x, z - EASTVALE.z) < 22) return false;      // Eastvale hamlet
     if (Math.hypot(x - RELLA.x, z - RELLA.z) < 12) return false;            // Rella's camp
     if (Math.hypot(x - WATCH.x, z - WATCH.z) < 9) return false;             // watch post
-    if (Math.hypot(x + 15, z + 330) < 7) return false;                      // Scout Vex
-    if (Math.hypot(x - LAKE.x, z - LAKE.z) < 31) return false;              // lake + stones
+    if (Math.hypot(x - VEX.x, z - VEX.z) < 8) return false;                 // Scout Vex
+    if (Math.hypot(x - LAKE.x, z - LAKE.z) < LAKE.r + 2) return false;      // lake + stones
+    if (Math.hypot(x - 105, z + 345) < 12) return false;                    // beacon clearing
+    if (Math.hypot(x - 35, z + 665) < 18) return false;                     // Warden arena
+    if (Math.hypot(x + 190, z + 285) < 8) return false;                     // cartographer perch
     if (pathDist(x, z) < path) return false;
     if (creekPInfo(x, z).d < creek) return false;
     if (creekLInfo(x, z).d < creek) return false;
@@ -1074,6 +1173,23 @@ export class World {
     return mergeGeometries(parts, false);
   }
 
+  _broadleafGeo() {
+    return mergeGeometries([
+      withColor(nonIndexed(new THREE.CylinderGeometry(0.18, 0.32, 2.7, 7).translate(0, 1.35, 0)), 0x6a4930),
+      withColor(nonIndexed(new THREE.IcosahedronGeometry(1.45, 1).translate(0, 3.25, 0)), 0x568846),
+      withColor(nonIndexed(new THREE.IcosahedronGeometry(1.05, 1).translate(0.75, 3.55, 0.2)), 0x6a984d),
+      withColor(nonIndexed(new THREE.IcosahedronGeometry(0.95, 1).translate(-0.65, 3.65, -0.15)), 0x78a552),
+    ], false);
+  }
+
+  _scrubGeo() {
+    return mergeGeometries([
+      withColor(new THREE.ConeGeometry(0.75, 1.25, 7).translate(0, 0.62, 0), 0x7f7d3e),
+      withColor(new THREE.ConeGeometry(0.52, 1.0, 7).translate(0.55, 0.5, 0.1), 0x929044),
+      withColor(new THREE.ConeGeometry(0.45, 0.85, 7).translate(-0.45, 0.42, -0.2), 0x6e7239),
+    ], false);
+  }
+
   _scatterInstanced(geo, mat, count, opts) {
     const im = new THREE.InstancedMesh(geo, mat, count);
     const dummy = new THREE.Object3D();
@@ -1081,7 +1197,7 @@ export class World {
     let placed = 0, tries = 0;
     while (placed < count && tries < count * 40) {
       tries++;
-      const x = rand(opts.xMin ?? -166, opts.xMax ?? 166);
+      const x = rand(opts.xMin ?? -252, opts.xMax ?? 252);
       const z = rand(opts.zMin, opts.zMax);
       if (!opts.place(x, z)) continue;
       const s = rand(opts.scale[0], opts.scale[1]);
@@ -1090,7 +1206,7 @@ export class World {
       dummy.scale.set(s, s * rand(0.9, 1.15), s);
       dummy.updateMatrix();
       im.setMatrixAt(placed, dummy.matrix);
-      im.setColorAt(placed, opts.color(c));
+      im.setColorAt(placed, opts.color(c, x, z));
       if (opts.obstacle) this.obstacles.push({ x, z, r: opts.obstacle * s });
       placed++;
     }
@@ -1107,18 +1223,51 @@ export class World {
   _buildVegetation() {
     const c = new THREE.Color();
 
-    // Pines (plateau top).
-    this._scatterInstanced(this._pineGeo(), flat(0xffffff, { vertexColors: true }), 170, {
-      zMin: -232, zMax: -22, castShadow: true, scale: [0.75, 1.6], obstacle: 0.55,
-      place: (x, z) => plateauEdgeDist(x, z) < -8 && this._clearForProp(x, z),
-      color: (col) => col.setScalar(rand(0.8, 1.1)).lerp(c.set(0x9ab86a), Math.random() * 0.15),
+    const treeMat = flat(0xffffff, { vertexColors: true });
+    // Dawnmeadow uses broad crowns and generous farm clearings.
+    this._scatterInstanced(this._broadleafGeo(), treeMat, 95, {
+      zMin: -165, zMax: 45, castShadow: true, scale: [0.75, 1.45], obstacle: 0.6,
+      place: (x, z) => biomeAt(x, z) === 'dawnmeadow' && plateauEdgeDist(x, z) < -9 && this._clearForProp(x, z, { path: 10 }),
+      color: (col) => col.setScalar(rand(0.88, 1.08)),
     });
 
-    // Charred dead trees (lowland).
-    this._scatterInstanced(this._deadTreeGeo(), flat(0xffffff, { vertexColors: true }), 90, {
-      zMin: -545, zMax: -262, castShadow: true, scale: [0.8, 1.7], obstacle: 0.5,
-      place: (x, z) => plateauEdgeDist(x, z) > 14 && this._clearForProp(x, z, { creek: 5 }),
-      color: (col) => col.setScalar(rand(0.75, 1.1)),
+    // Mistwood becomes dense away from its road and grove clearing.
+    this._scatterInstanced(this._pineGeo(), treeMat, 330, {
+      zMin: -420, zMax: -135, castShadow: true, scale: [0.72, 1.65], obstacle: 0.55,
+      place: (x, z) => biomeAt(x, z) === 'mistwood' && plateauEdgeDist(x, z) < -8 && this._clearForProp(x, z, { path: 8 }),
+      color: (col) => col.setScalar(rand(0.7, 0.98)).lerp(c.set(0x759363), Math.random() * 0.12),
+    });
+
+    // Wind-shaped Crownspire conifers thin out above the tree line.
+    this._scatterInstanced(this._pineGeo(), treeMat, 58, {
+      zMin: -675, zMax: -545, castShadow: true, scale: [0.55, 1.05], obstacle: 0.5,
+      place: (x, z) => biomeAt(x, z) === 'crownspire' && plateauEdgeDist(x, z) < -10 && this._clearForProp(x, z, { path: 9 }),
+      color: (col) => col.setScalar(rand(0.68, 0.88)),
+    });
+
+    // Sparse drowned deadwood identifies Gloamfen; charred trunks continue below.
+    this._scatterInstanced(this._deadTreeGeo(), treeMat, 90, {
+      zMin: -585, zMax: -375, castShadow: true, scale: [0.65, 1.4], obstacle: 0.45,
+      place: (x, z) => biomeAt(x, z) === 'gloamfen' && this._clearForProp(x, z, { path: 8, creek: 7 }),
+      color: (col) => col.setScalar(rand(0.72, 0.94)),
+    });
+    this._scatterInstanced(this._deadTreeGeo(), treeMat, 105, {
+      zMin: -1030, zMax: -715, castShadow: true, scale: [0.75, 1.6], obstacle: 0.5,
+      place: (x, z) => plateauEdgeDist(x, z) > 16 && this._clearForProp(x, z, { creek: 6 }),
+      color: (col) => col.setScalar(rand(0.7, 1.0)),
+    });
+
+    // Low scrub separates Amberstep's gold shelves from Sunscar's rust brush.
+    const scrubMat = flat(0xffffff, { vertexColors: true });
+    this._scatterInstanced(this._scrubGeo(), scrubMat, 115, {
+      zMin: -425, zMax: -155, castShadow: true, scale: [0.65, 1.35], obstacle: 0.3,
+      place: (x, z) => biomeAt(x, z) === 'amberstep' && this._clearForProp(x, z, { path: 7, creek: 6 }),
+      color: (col) => col.setHSL(rand(0.13, 0.18), 0.4, rand(0.44, 0.58)),
+    });
+    this._scatterInstanced(this._scrubGeo(), scrubMat, 125, {
+      zMin: -590, zMax: -405, castShadow: true, scale: [0.55, 1.2], obstacle: 0.28,
+      place: (x, z) => biomeAt(x, z) === 'sunscar' && this._clearForProp(x, z, { path: 7, creek: 6 }),
+      color: (col) => col.setHSL(rand(0.07, 0.11), 0.42, rand(0.35, 0.49)),
     });
 
     // Rocks.
@@ -1130,21 +1279,25 @@ export class World {
     }
     rockGeo.computeVertexNormals();
     const rockMat = flat(0xffffff);
-    this._scatterInstanced(rockGeo, rockMat, 70, {
-      zMin: -232, zMax: -24, castShadow: true, scale: [0.35, 1.7], ySink: 0.15,
-      place: (x, z) => plateauEdgeDist(x, z) < -8 && this._clearForProp(x, z, { path: 5, creek: 4.5 }),
-      color: (col) => col.setHSL(0.08, rand(0.02, 0.08), rand(0.42, 0.6)),
+    this._scatterInstanced(rockGeo, rockMat, 185, {
+      zMin: -680, zMax: -160, castShadow: true, scale: [0.35, 1.8], ySink: 0.15,
+      place: (x, z) => ['mistwood', 'amberstep', 'sunscar', 'crownspire'].includes(biomeAt(x, z))
+        && plateauEdgeDist(x, z) < -8 && this._clearForProp(x, z, { path: 6, creek: 5 }),
+      color: (col, x, z) => {
+        const b = biomeAt(x, z);
+        return col.setHSL(b === 'sunscar' ? 0.06 : 0.1, rand(0.02, 0.11), b === 'crownspire' ? rand(0.42, 0.58) : rand(0.34, 0.52));
+      },
       obstacle: 0.85,
     });
-    this._scatterInstanced(rockGeo, rockMat, 55, {
-      zMin: -545, zMax: -262, castShadow: true, scale: [0.35, 1.9], ySink: 0.15,
+    this._scatterInstanced(rockGeo, rockMat, 65, {
+      zMin: -1035, zMax: -715, castShadow: true, scale: [0.35, 1.9], ySink: 0.15,
       place: (x, z) => plateauEdgeDist(x, z) > 14 && this._clearForProp(x, z, { path: 5, creek: 4.5 }),
       color: (col) => col.setHSL(0.05, rand(0.02, 0.1), rand(0.25, 0.42)),
       obstacle: 0.85,
     });
     // Rim rocks along the outer cliff band (edgeDist 2..10) — readability.
-    this._scatterInstanced(rockGeo, rockMat, 40, {
-      zMin: -400, zMax: 45, castShadow: true, scale: [0.9, 2.2], ySink: 0.3,
+    this._scatterInstanced(rockGeo, rockMat, 65, {
+      zMin: -720, zMax: 45, castShadow: true, scale: [0.9, 2.2], ySink: 0.3,
       place: (x, z) => {
         const e = plateauEdgeDist(x, z);
         return e > 2 && e < 10 && this._clearForProp(x, z, { path: 4, creek: 4, descent: 8 });
@@ -1159,24 +1312,39 @@ export class World {
       new THREE.PlaneGeometry(0.7, 0.55).translate(0, 0.26, 0).rotateY(Math.PI / 2),
     ], false);
     const grassMat = new THREE.MeshLambertMaterial({ color: 0xffffff, side: THREE.DoubleSide });
-    this._scatterInstanced(tuft, grassMat, 3400, {
-      zMin: -236, zMax: 40, scale: [0.7, 1.5],
+    this._scatterInstanced(tuft, grassMat, 5200, {
+      zMin: -685, zMax: 40, scale: [0.65, 1.5],
       place: (x, z) =>
         plateauEdgeDist(x, z) < -5 &&
         !(x > -30 && x < 27 && z > -31 && z < 23) &&
         pathDist(x, z) > 3.5 && creekPInfo(x, z).d > 4 &&
-        Math.hypot(x - LAKE.x, z - LAKE.z) > 29 &&
+        Math.hypot(x - LAKE.x, z - LAKE.z) > LAKE.r &&
         Math.hypot(x - BURROW.x, z - BURROW.z) > 8,
-      color: (col) => col.setHSL(0.26 + Math.random() * 0.05, 0.5, 0.26 + Math.random() * 0.14),
+      color: (col, x, z) => {
+        const hues = { dawnmeadow: 0.28, mistwood: 0.32, amberstep: 0.15, gloamfen: 0.22, sunscar: 0.09, crownspire: 0.25 };
+        return col.setHSL((hues[biomeAt(x, z)] ?? 0.25) + rand(-0.018, 0.018), 0.42, rand(0.24, 0.4));
+      },
     });
-    this._scatterInstanced(tuft, grassMat, 700, {
-      zMin: -545, zMax: -262, scale: [0.6, 1.2],
+    this._scatterInstanced(tuft, grassMat, 950, {
+      zMin: -1035, zMax: -715, scale: [0.6, 1.2],
       place: (x, z) =>
         plateauEdgeDist(x, z) > 14 &&
         emberRoadDist(x, z) > 3.5 && descentDist(x, z) > 8 &&
         creekLInfo(x, z).d > 4 &&
         Math.hypot(x - KEEP.x, z - KEEP.z) > 15,
       color: (col) => col.setHSL(0.07 + Math.random() * 0.04, 0.25, 0.2 + Math.random() * 0.1),
+    });
+
+    // Tall reed bands make the widening Gloamfen waterway readable at range.
+    const reed = mergeGeometries([
+      new THREE.PlaneGeometry(0.45, 1.5).translate(0, 0.75, 0),
+      new THREE.PlaneGeometry(0.45, 1.5).translate(0, 0.75, 0).rotateY(Math.PI / 2),
+    ], false);
+    this._scatterInstanced(reed, grassMat, 480, {
+      zMin: -585, zMax: -365, scale: [0.65, 1.25],
+      place: (x, z) => biomeAt(x, z) === 'gloamfen' && creekPInfo(x, z).d > 2.5
+        && creekPInfo(x, z).d < 11 && pathDist(x, z) > 6,
+      color: (col) => col.setHSL(rand(0.13, 0.2), 0.5, rand(0.3, 0.48)),
     });
 
     // Flowers (plateau + the two courtyard beds).
@@ -1186,13 +1354,13 @@ export class World {
     ], false);
     const flowerMat = new THREE.MeshLambertMaterial({ color: 0xffffff, side: THREE.DoubleSide });
     const flowerHues = [0.0, 0.12, 0.65, 0.8, 0.55];
-    this._scatterInstanced(flowerGeo, flowerMat, 280, {
-      zMin: -230, zMax: 30, scale: [0.7, 1.3],
+    this._scatterInstanced(flowerGeo, flowerMat, 360, {
+      zMin: -340, zMax: 30, scale: [0.7, 1.3],
       place: (x, z) =>
-        plateauEdgeDist(x, z) < -6 &&
+        ['dawnmeadow', 'mistwood'].includes(biomeAt(x, z)) && plateauEdgeDist(x, z) < -6 &&
         !(x > -30 && x < 27 && z > -31 && z < 23) &&
         pathDist(x, z) > 4 && creekPInfo(x, z).d > 4.5 &&
-        Math.hypot(x - LAKE.x, z - LAKE.z) > 29,
+        Math.hypot(x - LAKE.x, z - LAKE.z) > LAKE.r,
       color: (col) => col.setHSL(flowerHues[(Math.random() * flowerHues.length) | 0], 0.75, 0.6),
     });
     const bedIm = this._scatterInstanced(flowerGeo, flowerMat, 60, {
@@ -1216,16 +1384,16 @@ export class World {
 
   // -------------------------------------------------------------- mountains
   _buildMountains() {
-    const skirt = new THREE.Mesh(new THREE.CircleGeometry(900, 40), flat(0x6f7a5a));
+    const skirt = new THREE.Mesh(new THREE.CircleGeometry(1200, 48), flat(0x6f7a5a));
     skirt.rotation.x = -Math.PI / 2;
-    skirt.position.set(0, -1.6, -250);
+    skirt.position.set(0, -1.6, -490);
     this.group.add(skirt);
 
     const parts = [];
-    const center = { x: 0, z: -250 };
-    for (let i = 0; i < 30; i++) {
-      const a = (i / 30) * Math.PI * 2 + rand(-0.06, 0.06);
-      const d = rand(350, 430);
+    const center = { x: 0, z: -490 };
+    for (let i = 0; i < 34; i++) {
+      const a = (i / 34) * Math.PI * 2 + rand(-0.05, 0.05);
+      const d = rand(660, 760);
       const x = center.x + Math.sin(a) * d;
       const z = center.z + Math.cos(a) * d;
       const h = rand(55, 115), r = rand(35, 70);
@@ -1254,7 +1422,7 @@ export class World {
     let placed = 0, tries = 0;
     while (placed < count && tries < 800) {
       tries++;
-      const x = rand(-160, 160), z = rand(-540, -262);
+      const x = rand(-255, 255), z = rand(-1035, -715);
       if (plateauEdgeDist(x, z) < 8) continue;
       if (emberRoadDist(x, z) < 4 || descentDist(x, z) < 9) continue;
       dummy.position.set(x, groundHeight(x, z) + 0.06, z);
@@ -1270,11 +1438,11 @@ export class World {
     this.group.add(im);
 
     // Drifting ash motes over the lowland.
-    const N = 240;
+    const N = 280;
     this._ashBase = new Float32Array(N * 3);
     const pos = new Float32Array(N * 3);
     for (let i = 0; i < N; i++) {
-      this._ashBase.set([rand(-170, 170), rand(0.5, 24), rand(-555, -262)], i * 3);
+      this._ashBase.set([rand(-270, 270), rand(0.5, 24), rand(-1038, -710)], i * 3);
     }
     pos.set(this._ashBase);
     const geo = new THREE.BufferGeometry();
@@ -1310,11 +1478,15 @@ export class World {
     return groundHeight(x, z);
   }
 
+  biomeAt(x, z) {
+    return biomeAt(x, z);
+  }
+
   zoneAt(pos) {
     const { x, z } = pos;
     if (x >= -22 && x <= 22 && z >= -14 && z <= 20) return 'town';
-    if (descentDist(x, z) < 8) return 'descent';
-    if (plateauEdgeDist(x, z) < 0) return 'vale';
+    if (descentDist(x, z) < 8 && z <= -676) return 'descent';
+    if (plateauEdgeDist(x, z) < 0) return biomeAt(x, z);
     return 'emberwild';
   }
 
@@ -1342,14 +1514,23 @@ export class World {
   }
 
   // Swimming is not implemented yet. The shallow outer shelf is wadeable,
-  // while the deep lake is blocked except for the islet and its stone route.
+  // while deep lake/creek water is blocked except for stones and road fords.
   isDeepWater(x, z, radius = 0) {
-    if (Math.hypot(x - LAKE.x, z - LAKE.z) >= 20 + radius) return false;
-    if (Math.hypot(x - ISLET.x, z - ISLET.z) <= ISLET.r + 1.4 + radius) return false;
-    for (const [sx, sz] of STEPPING_STONES) {
-      if (Math.hypot(x - sx, z - sz) <= 1.35 + radius) return false;
+    if (Math.hypot(x - LAKE.x, z - LAKE.z) < LAKE.deepR + radius) {
+      if (Math.hypot(x - ISLET.x, z - ISLET.z) <= ISLET.r + 1.2 + radius) return false;
+      for (const [sx, sz] of STEPPING_STONES) {
+        if (Math.hypot(x - sx, z - sz) <= 1.35 + radius) return false;
+      }
+      return true;
     }
-    return true;
+
+    const cp = creekPInfo(x, z);
+    const creekHalfWidth = biomeAt(x, z) === 'gloamfen' ? 2.55 : 1.25;
+    if (cp.d < creekHalfWidth + radius && pathDist(x, z) > 7 + radius) return true;
+
+    const cl = creekLInfo(x, z);
+    if (cl.d < 1.4 + radius && emberRoadDist(x, z) > 7 + radius) return true;
+    return false;
   }
 
   blocksTerrainStep(fx, fz, tx, tz, radius = 0) {

@@ -23,7 +23,7 @@ function dedupeObjectives(markers) {
   return rows
 }
 
-function diamond(ctx, x, y, radius, fill, stroke = '#2b2117') {
+function diamond(ctx, x, y, radius, fill, stroke = '#2b2117', lineWidth = 1) {
   ctx.beginPath()
   ctx.moveTo(x, y - radius)
   ctx.lineTo(x + radius, y)
@@ -33,7 +33,7 @@ function diamond(ctx, x, y, radius, fill, stroke = '#2b2117') {
   ctx.fillStyle = fill
   ctx.fill()
   ctx.strokeStyle = stroke
-  ctx.lineWidth = 1
+  ctx.lineWidth = lineWidth
   ctx.stroke()
 }
 
@@ -58,6 +58,17 @@ export default function WorldMap() {
       if (!canvas || !game?.player) return
       const ctx = canvas.getContext('2d')
       ctx.drawImage(base, 0, 0)
+      // The expanded chart is tall. Keep live symbols at a stable visual size
+      // after the natural-resolution canvas is fitted into the atlas panel.
+      const renderedHeight = canvas.getBoundingClientRect().height
+      const inkScale = Math.max(1, Math.min(2.4, canvas.height / (renderedHeight || canvas.height)))
+      const atlasPoint = (worldX, worldZ, pad = 0) => {
+        const [mapX, mapY] = worldToMapPx(worldX, worldZ)
+        return [
+          Math.max(pad, Math.min(canvas.width - pad, mapX)),
+          Math.max(pad, Math.min(canvas.height - pad, mapY)),
+        ]
+      }
 
       if (ts - lastRefresh > 600) {
         lastRefresh = ts
@@ -75,18 +86,18 @@ export default function WorldMap() {
       // dots, keeping the settlement symbols and quest markers dominant.
       for (const npc of Object.values(NPCS)) {
         const [x, y] = worldToMapPx(npc.pos[0], npc.pos[2])
-        diamond(ctx, x, y, 2.7, '#e9bd55')
+        diamond(ctx, x, y, 2.7 * inkScale, '#e9bd55', '#2b2117', inkScale)
       }
 
       // Other players retain their class identity.
       for (const remote of game.remotePlayers.values()) {
-        const [x, y] = worldToMapPx(remote.pos.x, remote.pos.z)
+        const [x, y] = atlasPoint(remote.pos.x, remote.pos.z, 4 * inkScale)
         ctx.save()
         ctx.shadowColor = CLASSES[remote.cls]?.color || '#fff'
-        ctx.shadowBlur = 5
+        ctx.shadowBlur = 5 * inkScale
         ctx.fillStyle = CLASSES[remote.cls]?.color || '#fff'
-        ctx.beginPath(); ctx.arc(x, y, 3.3, 0, Math.PI * 2); ctx.fill()
-        ctx.strokeStyle = '#20170f'; ctx.lineWidth = 1.2; ctx.stroke()
+        ctx.beginPath(); ctx.arc(x, y, 3.3 * inkScale, 0, Math.PI * 2); ctx.fill()
+        ctx.strokeStyle = '#20170f'; ctx.lineWidth = 1.2 * inkScale; ctx.stroke()
         ctx.restore()
       }
 
@@ -96,18 +107,18 @@ export default function WorldMap() {
       ctx.textAlign = 'center'
       ctx.textBaseline = 'middle'
       for (const marker of liveRef.current.markers) {
-        const [x, y] = worldToMapPx(marker.x, marker.z)
-        const radius = (marker.turnIn ? 7 : 6.2) * pulse
+        const radius = (marker.turnIn ? 7 : 6.2) * pulse * inkScale
+        const [x, y] = atlasPoint(marker.x, marker.z, radius + inkScale)
         ctx.save()
         ctx.shadowColor = 'rgba(255,202,63,0.9)'
-        ctx.shadowBlur = 7
+        ctx.shadowBlur = 7 * inkScale
         ctx.beginPath(); ctx.arc(x, y, radius, 0, Math.PI * 2)
         ctx.fillStyle = marker.turnIn ? '#ffe07a' : '#f2b93f'
         ctx.fill()
         ctx.shadowBlur = 0
-        ctx.strokeStyle = '#4b3212'; ctx.lineWidth = 1.4; ctx.stroke()
+        ctx.strokeStyle = '#4b3212'; ctx.lineWidth = 1.4 * inkScale; ctx.stroke()
         ctx.fillStyle = '#35230e'
-        ctx.font = `bold ${marker.turnIn ? 10 : 9}px Georgia, serif`
+        ctx.font = `bold ${(marker.turnIn ? 10 : 9) * inkScale}px Georgia, serif`
         ctx.fillText(marker.turnIn ? '?' : String(marker.n), x, y + 0.3)
         ctx.restore()
       }
@@ -115,20 +126,21 @@ export default function WorldMap() {
       // Player arrow: white enamel with a cool center, deliberately distinct
       // from every gold quest/NPC symbol.
       const player = game.player
-      const [px, py] = worldToMapPx(player.pos.x, player.pos.z)
+      const [px, py] = atlasPoint(player.pos.x, player.pos.z, 10 * inkScale)
       ctx.save()
       ctx.translate(px, py)
       ctx.rotate(Math.PI - player.group.rotation.y)
       ctx.shadowColor = 'rgba(98,219,232,0.95)'
-      ctx.shadowBlur = 6
+      ctx.shadowBlur = 6 * inkScale
       ctx.fillStyle = '#f4fbf5'
       ctx.strokeStyle = '#203338'
-      ctx.lineWidth = 1.4
+      ctx.lineWidth = 1.4 * inkScale
       ctx.beginPath()
-      ctx.moveTo(0, -9); ctx.lineTo(5.6, 6); ctx.lineTo(0, 3); ctx.lineTo(-5.6, 6)
+      ctx.moveTo(0, -9 * inkScale); ctx.lineTo(5.6 * inkScale, 6 * inkScale)
+      ctx.lineTo(0, 3 * inkScale); ctx.lineTo(-5.6 * inkScale, 6 * inkScale)
       ctx.closePath(); ctx.fill(); ctx.stroke()
       ctx.fillStyle = '#70d3df'
-      ctx.beginPath(); ctx.arc(0, 1, 1.6, 0, Math.PI * 2); ctx.fill()
+      ctx.beginPath(); ctx.arc(0, inkScale, 1.6 * inkScale, 0, Math.PI * 2); ctx.fill()
       ctx.restore()
     }
 
@@ -210,9 +222,14 @@ export default function WorldMap() {
 
             <section className="map-info-card map-regions-card">
               <span className="map-section-label">REGION GUIDE</span>
-              <div><i className="region-swatch region-plateau" /><span><strong>Dawnreach Plateau</strong><small>Levels 1–5 · Settled uplands</small></span></div>
-              <div><i className="region-swatch region-descent" /><span><strong>The Descent</strong><small>Level 6 · Switchback pass</small></span></div>
-              <div><i className="region-swatch region-emberwild" /><span><strong>The Emberwild</strong><small>Levels 7–10 · Hostile lowland</small></span></div>
+              <div><i className="region-swatch" style={{ background: '#709648' }} /><span><strong>Dawnmeadow</strong><small>Levels 1–4 · Settled grassland</small></span></div>
+              <div><i className="region-swatch" style={{ background: '#456f49' }} /><span><strong>Mistwood</strong><small>Levels 5–7 · Pine shelves</small></span></div>
+              <div><i className="region-swatch" style={{ background: '#9a9144' }} /><span><strong>Amberstep Highlands</strong><small>Levels 7–10 · High terraces</small></span></div>
+              <div><i className="region-swatch" style={{ background: '#415b48' }} /><span><strong>Gloamfen</strong><small>Levels 11–13 · Wet basin</small></span></div>
+              <div><i className="region-swatch" style={{ background: '#9f6f3a' }} /><span><strong>Sunscar Expanse</strong><small>Levels 10–12 · Ochre ravines</small></span></div>
+              <div><i className="region-swatch" style={{ background: '#777b6c' }} /><span><strong>Crownspire</strong><small>Levels 13–15 · Alpine crown</small></span></div>
+              <div><i className="region-swatch region-descent" /><span><strong>The Descent</strong><small>Level 16 · Switchback pass</small></span></div>
+              <div><i className="region-swatch region-emberwild" /><span><strong>The Emberwild</strong><small>Levels 16–20 · Hostile lowland</small></span></div>
             </section>
 
             <blockquote>“Every road begins above the falls. Few return by the same path.”</blockquote>

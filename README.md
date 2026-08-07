@@ -19,15 +19,18 @@ automatically to your browser** — use "Continue" on the character screen.
 
 ```bash
 node scripts/playtest.mjs      # UI walkthrough: create, walk, fight, loot, quest accept, windows
-node scripts/questchain.mjs    # 26 assertions: full quest chain, gate, Emberwild, save/reload persistence
+node scripts/contentcheck.mjs  # quest/item/mob references and level 1-15 XP contract
+node scripts/geographycheck.mjs # biomes, relief, roads, rim, descent and water continuity
+node scripts/questchain.mjs    # full data-driven campaign through level 20 + save/reload
+node scripts/biomevisual.mjs   # visual tour of six biomes, descent and expanded atlas
 node scripts/multiplayer.mjs   # 9 assertions: two clients, move relay, chat dedup, shared mob HP
 ```
 
 ## The game
 
 - Pick Warrior, Mage, or Priest. Spawn in **Dawnshire Abbey**.
-- Quest chain (Northshire-style): wolves → pelts → gnawrats → Chief Whiskerfang
-  → report to the North Gate → into **The Emberwild** and Karhold Keep.
+- A complete level 1–15 plateau campaign crosses six biomes, reconnects the
+  Dawnward beacons and earns the descent into **The Emberwild** and Karhold.
 - Classic combat: auto-attack, GCD, cast bars, mana/rage, eating/drinking.
 - Loot with rarities (poor → epic), vendors, bags, equipment, talents at 10.
 - See `docs/GAME_DESIGN.md` for the full design and

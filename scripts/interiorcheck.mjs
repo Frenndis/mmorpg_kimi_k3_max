@@ -4,6 +4,12 @@
 // position stabilizes instead of trusting a wall-clock duration.
 import { chromium } from 'playwright';
 import { spawn, execSync } from 'node:child_process';
+import { mkdirSync } from 'node:fs';
+import {
+  CREEK_P_POINTS, LAKE, creekPBedY, creekPInfo, groundHeight, plateauPathDist,
+} from '../src/game/world/heightfield.js';
+
+mkdirSync('shots', { recursive: true });
 
 for (const port of [8791, 5199]) {
   try { execSync(`lsof -ti :${port} | xargs kill -9 2>/dev/null`); } catch {}
@@ -143,15 +149,16 @@ for (const [id, x, z] of [['marshalDain', 4, 6.4], ['vendorBram', 12, 3.4], ['si
 
 // ================= plateau creek continuity =================
 console.log('\n== plateau creek ==');
-const creek = await page.evaluate(() => {
-  const points = [[32, -60], [8, -88], [-10, -130], [-22, -175], [-28, -215], [-30, -252]];
+const creek = (() => {
+  const points = CREEK_P_POINTS;
   const lengths = [];
   let total = 0;
   for (let i = 0; i < points.length - 1; i++) {
     const len = Math.hypot(points[i + 1][0] - points[i][0], points[i + 1][1] - points[i][1]);
     lengths.push(len); total += len;
   }
-  let walked = 0, minDepth = Infinity, maxSurfaceStep = 0, previous = null;
+  let walked = 0, minWildDepth = Infinity;
+  let maxSurfaceStep = 0, previous = null;
   for (let i = 0; i < lengths.length; i++) {
     const [ax, az] = points[i], [bx, bz] = points[i + 1];
     const n = Math.ceil(lengths[i] / 2);
@@ -159,19 +166,25 @@ const creek = await page.evaluate(() => {
       const local = j / n;
       const t = (walked + lengths[i] * local) / total;
       const x = ax + (bx - ax) * local, z = az + (bz - az) * local;
-      const surface = 16.4 - 0.15 * t;
-      const depth = surface - window.__game.world.groundHeight(x, z);
-      minDepth = Math.min(minDepth, depth);
+      const surface = creekPBedY(t) + 0.8;
+      const depth = surface - groundHeight(x, z);
+      if (plateauPathDist(x, z) > 8) minWildDepth = Math.min(minWildDepth, depth);
       if (previous !== null) maxSurfaceStep = Math.max(maxSurfaceStep, Math.abs(surface - previous));
       previous = surface;
     }
     walked += lengths[i];
   }
-  return { start: 16.4, end: 16.25, minDepth, maxSurfaceStep };
-});
-check('creek joins Lake Mira at the same surface height', Math.abs(creek.start - 16.4) < 0.001, JSON.stringify(creek));
-check('creek reaches the waterfall lip continuously', Math.abs(creek.end - 16.25) < 0.001 && creek.maxSurfaceStep < 0.01, JSON.stringify(creek));
-check('water ribbon stays above the carved bed and ford', creek.minDepth > 0.5, `minimum depth=${creek.minDepth.toFixed(3)}`);
+  const fordInfo = (() => {
+    const x = 47.5, z = -119.8;
+    const t = creekPInfo(x, z).t;
+    return { x, z, depth: creekPBedY(t) + 0.8 - groundHeight(x, z) };
+  })();
+  return { start: creekPBedY(0) + 0.8, end: creekPBedY(1) + 0.8, minWildDepth, fordInfo, maxSurfaceStep };
+})();
+check('creek joins Lake Mira without a visible surface step', Math.abs(creek.start - LAKE.water) < 0.1, JSON.stringify(creek));
+check('creek reaches the waterfall lip continuously', creek.end > 19 && creek.maxSurfaceStep < 0.03, JSON.stringify(creek));
+check('wild creek stays above its carved bed', creek.minWildDepth > 0.6, `minimum depth=${creek.minWildDepth.toFixed(3)}`);
+check('Lake Mira road crossing is an ankle-deep ford', creek.fordInfo.depth > 0.1 && creek.fordInfo.depth < 0.4, JSON.stringify(creek.fordInfo));
 
 // ================= screenshots =================
 console.log('\n== screenshots ==');
@@ -189,8 +202,8 @@ await shoot('21-abbey-front.png', -7.5, -21, Wst, 12, 0.34);
 await shoot('22-abbey-interior.png', -12, -21, Wst, 6, 0.18);
 await shoot('23-inn-interior.png', 14.6, -6, E, 5.5, 0.2);
 await shoot('24-courtyard-details.png', 10, 8, N, 11, 0.45);
-await shoot('25-creek-ford.png', -0.5, -103, N, 12, 0.42);
-await shoot('26-falls-lip.png', -25, -244, N, 13, 0.35);
+await shoot('25-creek-ford.png', 47.5, -119.8, -2.45, 14, 0.38);
+await shoot('26-falls-lip.png', -5, -675, -2.16, 14, 0.4);
 
 console.log('\nconsole errors:', errors.length ? errors.slice(0, 6).join(' | ') : 'NONE');
 const bad = results.filter((r) => !r.ok);

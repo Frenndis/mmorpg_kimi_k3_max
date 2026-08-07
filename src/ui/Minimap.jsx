@@ -34,6 +34,7 @@ export default function Minimap() {
 
   useEffect(() => {
     const canvas = canvasRef.current
+    if (!canvas) return undefined
     const ctx = canvas.getContext('2d')
     const scale = SIZE / viewUnits
     const center = SIZE / 2
@@ -45,6 +46,14 @@ export default function Minimap() {
     const inCircle = (x, y, pad = 4) => {
       const dx = x - center, dy = y - center
       return dx * dx + dy * dy < (center - pad) * (center - pad)
+    }
+
+    const clampToCircle = (x, y, pad) => {
+      const dx = x - center, dy = y - center
+      const distance = Math.hypot(dx, dy) || 1
+      const radius = center - pad
+      if (distance <= radius) return [x, y]
+      return [center + (dx / distance) * radius, center + (dy / distance) * radius]
     }
 
     const draw = (ts) => {
@@ -138,7 +147,10 @@ export default function Minimap() {
         let offscreen = false
         if (!inCircle(x, y, 14)) {
           offscreen = true
-          const dx = x - center, dy = y - center
+          // Bearing is relative to the player, not the clamped terrain crop.
+          // This matters along every expanded-world edge and at the corners.
+          const dx = (marker.x - player.pos.x) * scale
+          const dy = (marker.z - player.pos.z) * scale
           const distance = Math.hypot(dx, dy) || 1
           x = center + (dx / distance) * (center - 15)
           y = center + (dy / distance) * (center - 15)
@@ -155,10 +167,11 @@ export default function Minimap() {
         ctx.restore()
       }
 
-      // True player position is preserved when the terrain source is clamped
-      // at a world edge.
-      const playerX = (playerMapX - sx) * scale
-      const playerY = (playerMapY - sy) * scale
+      // Keep the player readable inside the compass when the terrain source
+      // crop reaches a rectangular world edge or corner.
+      const rawPlayerX = (playerMapX - sx) * scale
+      const rawPlayerY = (playerMapY - sy) * scale
+      const [playerX, playerY] = clampToCircle(rawPlayerX, rawPlayerY, 11)
       ctx.save()
       ctx.translate(playerX, playerY)
       ctx.rotate(Math.PI - player.group.rotation.y)

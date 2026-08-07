@@ -21,8 +21,26 @@ import { useStore } from '../state/store.js';
 
 const INTERACT_RANGE = 4;
 const DEPEN_PASSES = 3;   // depenetration sweeps per move (a corner needs more than one)
-const SAVE_KEY = 'emberfall_save_v2';
+const SAVE_KEY = 'emberfall_save_v3';
+const LEGACY_SAVE_KEYS = ['emberfall_save_v2', 'emberfall_save_v1'];
 const WS_URL = `ws://${location.hostname}:8791`;
+const RELLA_RESPAWN = [NPCS.captainRella.pos[0], NPCS.captainRella.pos[2]];
+const ZONE_NAMES = {
+  town: 'Dawnshire Abbey',
+  dawnmeadow: 'Dawnmeadow',
+  vale: 'Dawnreach Plateau',
+  mistwood: 'Mistwood',
+  amberstep: 'Amberstep Highlands',
+  gloamfen: 'Gloamfen',
+  sunscar: 'Sunscar Expanse',
+  crownspire: 'Crownspire',
+  descent: 'The Descent',
+  emberwild: 'The Emberwild',
+};
+
+function isRellaRespawn(point) {
+  return Array.isArray(point) && Math.hypot(point[0] - RELLA_RESPAWN[0], point[1] - RELLA_RESPAWN[1]) < 1;
+}
 
 export class Game {
   constructor(canvas) {
@@ -374,9 +392,18 @@ export class Game {
       marshalDain: 'The Light keep you. Dawnshire needs able hands.',
       sisterAnna: 'Blessings upon you, child.',
       loggerMina: 'Timber doesn\'t cut itself, friend.',
+      guideElowen: 'Lake and forest both carry warnings, if you know how to listen.',
+      rangerThalia: 'Keep to the creek when the mist hides the pines.',
+      keeperAldren: 'Every Dawnward light answers another. This one has been silent too long.',
+      archivistOrin: 'These stones remember more than their makers wrote down.',
+      fenwardenNara: 'Walk the raised banks. Gloamfen keeps careless boots.',
+      crownCaptain: 'Crownwatch is the last light between the plateau and the wilds.',
       watcherTorvald: 'The falls on one side, the Emberwild on the other. Mind the drop.',
       captainRella: 'You made it down in one piece. Good.',
       scoutVex: 'Quiet. The keep has ears.',
+      cartographerPell: 'A map drawn from the ground is only a guess with tidy edges.',
+      herbalistCora: 'The fen cures nearly as readily as it poisons.',
+      scoutIlyra: 'I chose high ground. The bog chose everything else.',
     }[npcId] || 'Greetings, traveler.';
   }
 
@@ -701,14 +728,15 @@ export class Game {
   onPlayerDeath() {
     this.autoAttack = false;
     this.audio.play('death');
-    this.addChat({ from: null, text: `You have died. Release to return to ${this.respawnPoint?.[1] === -310 ? "Rella's Camp" : 'the abbey'}.`, channel: 'sys' });
+    this.addChat({ from: null, text: `You have died. Release to return to ${isRellaRespawn(this.respawnPoint) ? "Rella's Camp" : 'the abbey'}.`, channel: 'sys' });
     this.syncStore(true);
   }
 
   releaseSpirit() {
+    const destination = isRellaRespawn(this.respawnPoint) ? "Rella's Camp" : 'the abbey';
     this.player.respawn();
     this.pet?.onOwnerRespawn(); // the companion comes back with you, at full health
-    this.toastOnce('You awaken at the abbey.', 'info');
+    this.toastOnce(`You awaken at ${destination}.`, 'info');
     this.syncStore(true);
   }
 
@@ -782,7 +810,7 @@ export class Game {
     const bags = [];
     p.bags.forEach((b, i) => { if (b) bags.push({ i, id: b.id, count: b.count }); });
     return {
-      v: 1,
+      v: 2,
       name: p.name, cls: p.cls, level: p.level, xp: p.xp, money: p.money,
       talentPoints: p.talentPoints, talents: [...p.talents],
       actionBar: [...p.actionBar],
@@ -799,8 +827,16 @@ export class Game {
 
   static loadSave() {
     try {
-      const raw = localStorage.getItem(SAVE_KEY);
-      return raw ? JSON.parse(raw) : null;
+      const current = localStorage.getItem(SAVE_KEY);
+      if (current) return JSON.parse(current);
+      for (const key of LEGACY_SAVE_KEYS) {
+        const raw = localStorage.getItem(key);
+        if (!raw) continue;
+        const parsed = JSON.parse(raw);
+        localStorage.setItem(SAVE_KEY, JSON.stringify(parsed));
+        return parsed;
+      }
+      return null;
     } catch { return null; }
   }
 
@@ -833,7 +869,13 @@ export class Game {
     p.recalcStats();
     p._equipWeaponVisual();
     this.questState = save.questState || {};
-    if (Array.isArray(save.respawnPoint)) this.respawnPoint = save.respawnPoint;
+    if (Array.isArray(save.respawnPoint)) {
+      // The prior plateau placed Rella at (0,-310). Preserve the player's
+      // earned bind while migrating that checkpoint to the expanded world.
+      this.respawnPoint = Math.hypot(save.respawnPoint[0], save.respawnPoint[1] + 310) < 1
+        ? [...RELLA_RESPAWN]
+        : save.respawnPoint;
+    }
     this.refreshQuestUI();
     this.updateNpcMarkers();
   }
@@ -929,8 +971,7 @@ export class Game {
     const zone = this.world.zoneAt(p.pos);
     if (zone !== this._zone) {
       this._zone = zone;
-      const names = { town: 'Dawnshire Abbey', vale: 'Dawnreach Plateau', descent: 'The Descent', emberwild: 'The Emberwild' };
-      useStore.setState({ zoneName: names[zone], zoneToast: Date.now() });
+      useStore.setState({ zoneName: ZONE_NAMES[zone] || 'Dawnreach Plateau', zoneToast: Date.now() });
       this.audio.setZone(zone === 'town' ? 'town' : zone);
     }
 
@@ -941,22 +982,22 @@ export class Game {
       // Rella's Camp respawn bind (FF14 aetheryte-style checkpoint).
       if (
         this.questState.descentAmbush?.status === 'completed' &&
-        this.respawnPoint[1] !== -310 &&
-        Math.hypot(p.pos.x, p.pos.z + 310) < 12
+        !isRellaRespawn(this.respawnPoint) &&
+        Math.hypot(p.pos.x - RELLA_RESPAWN[0], p.pos.z - RELLA_RESPAWN[1]) < 12
       ) {
-        this.respawnPoint = [0, -310];
+        this.respawnPoint = [...RELLA_RESPAWN];
         this.toastOnce('Rella\'s Camp is now your respawn point.', 'quest');
         this.addChat({ from: null, text: 'Respawn point set: Rella\'s Camp.', channel: 'sys' });
         this.audio.play('quest');
       }
     }
 
-    // Ambient one-shots: abbey bell in town, birdsong in the vale.
+    // Ambient one-shots: abbey bell in town, birdsong in the greener biomes.
     if (!this._ambientT || t > this._ambientT) {
       if (this._zone === 'town') {
         this.audio.play('bell');
         this._ambientT = t + 18 + Math.random() * 14;
-      } else if (this._zone === 'vale') {
+      } else if (['dawnmeadow', 'mistwood', 'amberstep'].includes(this._zone)) {
         this.audio.play('bird');
         this._ambientT = t + 4 + Math.random() * 7;
       } else {

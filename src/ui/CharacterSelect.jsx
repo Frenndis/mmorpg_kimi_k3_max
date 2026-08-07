@@ -23,7 +23,11 @@ export default function CharacterSelect({ onEnter }) {
   }
 
   const deleteSave = () => {
-    try { localStorage.removeItem('emberfall_save_v1') } catch { /* ignore */ }
+    try {
+      localStorage.removeItem('emberfall_save_v3')
+      localStorage.removeItem('emberfall_save_v2')
+      localStorage.removeItem('emberfall_save_v1')
+    } catch { /* ignore */ }
     window.location.reload()
   }
 

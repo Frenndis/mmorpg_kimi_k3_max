@@ -51,7 +51,9 @@ export class Engine {
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
 
     this.scene = new THREE.Scene();
-    this.camera = new THREE.PerspectiveCamera(55, window.innerWidth / window.innerHeight, 0.1, 600);
+    // Dawnreach now spans more than a kilometre north/south.  The longer far
+    // plane preserves promised landmark silhouettes and the expanded sky ring.
+    this.camera = new THREE.PerspectiveCamera(55, window.innerWidth / window.innerHeight, 0.1, 1600);
 
     // Post: render -> bloom -> grade/vignette -> output -> FXAA
     this.composer = new EffectComposer(this.renderer);
