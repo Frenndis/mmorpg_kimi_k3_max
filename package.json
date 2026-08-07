@@ -8,6 +8,7 @@
     "server": "node server/index.js",
     "build": "vite build",
     "lint": "oxlint",
+    "petcheck": "node scripts/petcheck.mjs",
     "preview": "vite preview"
   },
   "dependencies": {

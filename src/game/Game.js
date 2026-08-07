@@ -57,7 +57,7 @@ export class Game {
     this.autoAttack = false;
     this.questState = {}; // qid -> { status: 'active'|'completed', progress: [] }
     this.net = null;
-    this.pet = null;    // local-only companion (Ranger); never synced to peers
+    this.pet = null;    // local-only companion; never synced to peers
     this._lastSync = 0;
     this._lastMoveSend = 0;
     this._zone = null;
@@ -76,7 +76,7 @@ export class Game {
     this.floatingText = new FloatingText(this.engine.scene, this.engine.camera);
     this.spellFX = new SpellFX(this.engine.scene);
     this._player = new Player(this, name, cls);
-    // Classes that come with a companion get it here (see CLASSES[cls].pet).
+    // A class can reference a companion template through its data definition.
     if (this._player.classDef.pet) this.pet = new Pet(this, this._player);
 
     // Spawn mobs.
@@ -949,7 +949,11 @@ export class Game {
     const p = this.player;
     useStore.setState({
       pet: this.pet ? {
-        name: this.pet.name, hp: Math.round(this.pet.hp), maxHp: this.pet.maxHp,
+        templateId: this.pet.templateId, name: this.pet.name, level: this.pet.level,
+        hp: Math.round(this.pet.hp), maxHp: this.pet.maxHp,
+        attackDamage: this.pet.attackDamage, armor: this.pet.armor, crit: this.pet.crit,
+        cadence: this.pet.cadence,
+        stats: { ...this.pet.stats },
         dead: this.pet.dead, passive: this.pet.passive,
       } : null,
       player: {

@@ -6,7 +6,7 @@
 // Public API (the sim depends on this exact shape):
 //   buildHumanoid(kind)             kind: 'warrior'|'mage'|'priest'|'ranger'|'guard'|'priestess'|'vendor'|'innkeeper'|'scout'
 //   buildMob(type, tint, scale)     type: 'wolf'|'gnawrat'|'boar'|'spider'|'revenant'
-//                                   (the ranger's wolf pup is buildMob('wolf', tint, 0.6))
+//                                   (a wolf companion is buildMob('wolf', tint, 0.6))
 //   -> ModelInstance { group, height, socket, animate(state, dt, t), setDead(dead), dispose() }
 //   group origin is at the feet; the model FACES +Z when group.rotation.y === 0.
 //

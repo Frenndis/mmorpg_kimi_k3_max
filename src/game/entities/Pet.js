@@ -1,5 +1,5 @@
-// Pet entity: the Ranger's wolf pup. A local-only companion — it follows its
-// owner, bites what the owner is fighting, and is never a target for anything.
+// Pet entity: a local-only companion — it follows its owner, bites what the
+// owner is fighting, and is never a target for anything.
 //
 // Deliberately narrow so the rest of the sim stays untouched:
 //   - UNTARGETABLE: no userData.mobId/npcId/playerId and no click proxy, so
@@ -15,29 +15,25 @@
 import * as THREE from 'three';
 import { buildMob } from './models.js';
 import { rollAttack } from '../systems/hitTable.js';
-
-const FOLLOW_DIST = 2.5;      // pet settles this far from its owner
-const CATCHUP_DIST = 4.0;     // ...and starts running again past this (hysteresis)
-const TELEPORT_DIST = 30;     // lost the owner entirely — blink to their side
-const ATTACK_RANGE = 2.0;
-const ATTACK_CADENCE = 2.0;   // seconds between bites
-const RUN_SPEED = 7.0;        // faster than the player's 6.2 so it can close a gap
-const PET_RADIUS = 0.35;
-const STUCK_TIME = 3;         // seconds of wanting to move but not moving
-const REVIVE_TIME = 8;        // seconds from death to popping back up at full HP
-const HP_FRACTION = 0.4;      // pet max HP as a share of the owner's
-const DAMAGE_FRACTION = 0.6;  // pet bite as a share of the owner's weapon swing
+import { resolvePetTemplate } from '../data/pets.js';
 
 export class Pet {
   constructor(game, owner) {
     this.game = game;
     this.owner = owner;
-    const def = owner.classDef.pet || {};
-    this.name = def.name || 'Pet';
+    this.template = resolvePetTemplate(owner.classDef.pet);
+    this.templateId = this.template.templateId;
+    this.name = this.template.name;
     this.hostile = false;
     this.dead = false;
-    this.maxHp = Math.max(1, Math.round(owner.maxHp * HP_FRACTION));
+    this.level = owner.level;
+    this.maxHp = 1;
     this.hp = this.maxHp;
+    this.attackDamage = 0;
+    this.armor = 0;
+    this.crit = 0;
+    this.stats = { attackDamage: 0, armor: 0, crit: 0 };
+    this.cadence = this.template.cadence;
     this.attackTimer = 0;
     this.reviveTimer = 0;
     // Commands (WoW pet bar): Attack pins a target; Follow recalls and goes
@@ -52,15 +48,46 @@ export class Pet {
     // Reused animation state: update() must not allocate.
     this._anim = { moving: false, speed: 0, attacking: false, casting: false, dead: false, stunned: false };
 
-    this.model = buildMob(def.model || 'wolf', def.tint, def.scale || 0.6);
-    this.scale = def.scale || 0.6;
+    this.model = buildMob(this.template.model, this.template.tint, this.template.scale);
+    this.scale = this.template.scale;
     this.group = this.model.group;
     game.engine.scene.add(this.group);
+    this.refreshStats();
     this.teleportToOwner();
   }
 
   get pos() { return this.group.position; }
   get height() { return this.model.height * this.scale; }
+
+  // Owner level, equipment, and talents are the source of truth. Rebuilding
+  // these values never heals a living pet and never resurrects a dead one.
+  refreshStats() {
+    const o = this.owner;
+    const nextMaxHp = Math.max(1, o.maxHp * this.template.healthScale);
+    const oldMaxHp = this.maxHp;
+    const oldHp = this.hp;
+    this.level = o.level;
+    this.maxHp = nextMaxHp;
+    if (this.dead) {
+      this.hp = 0;
+    } else if (oldMaxHp !== nextMaxHp) {
+      const healthFraction = oldMaxHp > 0 ? oldHp / oldMaxHp : 1;
+      this.hp = Math.min(nextMaxHp, Math.max(0, healthFraction * nextMaxHp));
+    } else {
+      this.hp = Math.min(nextMaxHp, Math.max(0, oldHp));
+    }
+    this.attackDamage = o.swingDamageMean() * this.template.damageScale;
+    this.armor = o.armor * this.template.armorScale;
+    this.crit = o.crit * this.template.critScale;
+    this.stats.attackDamage = this.attackDamage;
+    this.stats.armor = this.armor;
+    this.stats.crit = this.crit;
+    this.cadence = this.template.cadence;
+  }
+
+  recalculateStats() {
+    this.refreshStats();
+  }
 
   // ---- health ----
   // Nothing damages a pet in this version (mobs never retarget it); the pool
@@ -100,7 +127,7 @@ export class Pet {
   _die() {
     this.dead = true;
     this.orderedTarget = null;
-    this.reviveTimer = REVIVE_TIME;
+    this.reviveTimer = this.template.reviveTime;
     this.group.visible = false;
     this.model.setDead(false);
     this.game.toastOnce(`Your ${this.name} has died.`, 'error');
@@ -120,9 +147,10 @@ export class Pet {
     const o = this.owner;
     const ry = o.group.rotation.y;
     const p = this.pos;
-    p.x = o.pos.x - Math.sin(ry) * 1.8 + Math.cos(ry) * 0.9;
-    p.z = o.pos.z - Math.cos(ry) * 1.8 - Math.sin(ry) * 0.9;
-    this.game.depenetrate(p, PET_RADIUS);
+    const offset = this.template.movement.ownerOffset;
+    p.x = o.pos.x - Math.sin(ry) * offset.behind + Math.cos(ry) * offset.side;
+    p.z = o.pos.z - Math.cos(ry) * offset.behind - Math.sin(ry) * offset.side;
+    this.game.depenetrate(p, this.template.movement.radius);
     p.y = this.game.world.groundHeight(p.x, p.z);
     this.group.rotation.y = ry;
     this._stuckT = 0;
@@ -139,6 +167,9 @@ export class Pet {
   update(dt, t) {
     const g = this.game;
     const o = this.owner;
+    const movement = this.template.movement;
+
+    this.refreshStats();
 
     if (this.dead) {
       this.reviveTimer -= dt;
@@ -146,18 +177,10 @@ export class Pet {
       return;
     }
 
-    // Owner levelled: the pool follows, keeping the current damage taken.
-    const wantMax = Math.max(1, Math.round(o.maxHp * HP_FRACTION));
-    if (wantMax !== this.maxHp) {
-      const frac = this.maxHp > 0 ? this.hp / this.maxHp : 1;
-      this.maxHp = wantMax;
-      this.hp = Math.min(wantMax, Math.max(1, Math.round(frac * wantMax)));
-    }
-
     // A pet never gets permanently lost: too far is a blink, not a long jog.
     const dxO = o.pos.x - this.pos.x, dzO = o.pos.z - this.pos.z;
     const distOwner = Math.hypot(dxO, dzO);
-    if (distOwner > TELEPORT_DIST) {
+    if (distOwner > movement.teleportDistance) {
       this.teleportToOwner();
       this.moving = false;
       this._animate(false, 0, false, dt, t);
@@ -179,21 +202,21 @@ export class Pet {
     let moving = false;
     let attacking = false;
     let progress = 0;
-    let speed = RUN_SPEED;
+    let speed = movement.runSpeed;
 
     if (tgt) {
       const dxT = tgt.pos.x - this.pos.x, dzT = tgt.pos.z - this.pos.z;
       const distTgt = Math.hypot(dxT, dzT);
-      this._faceToward(tgt.pos.x, tgt.pos.z, dt, 9);
-      if (distTgt > ATTACK_RANGE) {
+      this._faceToward(tgt.pos.x, tgt.pos.z, dt, movement.targetTurnRate);
+      if (distTgt > movement.attackRange) {
         moving = true;
         // Stop at the edge of the bite, not on top of the mob.
-        const k = (distTgt - ATTACK_RANGE * 0.8) / distTgt;
-        progress = this._stepToward(this.pos.x + dxT * k, this.pos.z + dzT * k, RUN_SPEED, dt);
+        const k = (distTgt - movement.attackRange * movement.attackStopFactor) / distTgt;
+        progress = this._stepToward(this.pos.x + dxT * k, this.pos.z + dzT * k, movement.runSpeed, dt);
       } else {
         this.attackTimer -= dt;
         if (this.attackTimer <= 0) {
-          this.attackTimer = ATTACK_CADENCE;
+          this.attackTimer = this.cadence;
           attacking = true;
           this._bite(tgt);
         }
@@ -201,25 +224,25 @@ export class Pet {
       this._chasing = false;
     } else {
       // Follow with hysteresis so a strafing owner does not make the pup jitter.
-      if (distOwner > CATCHUP_DIST) this._chasing = true;
-      else if (distOwner <= FOLLOW_DIST) this._chasing = false;
+      if (distOwner > movement.catchupDistance) this._chasing = true;
+      else if (distOwner <= movement.followDistance) this._chasing = false;
       this.attackTimer = Math.max(0, this.attackTimer - dt);
       if (this._chasing) {
         moving = true;
-        speed = Math.max(RUN_SPEED, o.speed + 0.8); // never lose ground to a sprinting owner
-        const k = (distOwner - FOLLOW_DIST * 0.8) / distOwner;
+        speed = Math.max(movement.runSpeed, o.speed + movement.ownerSpeedBonus); // never lose ground to a sprinting owner
+        const k = (distOwner - movement.followDistance * movement.attackStopFactor) / distOwner;
         progress = this._stepToward(this.pos.x + dxO * k, this.pos.z + dzO * k, speed, dt);
-        this._faceToward(o.pos.x, o.pos.z, dt, 7);
+        this._faceToward(o.pos.x, o.pos.z, dt, movement.ownerTurnRate);
       } else {
         this.pos.y = g.world.groundHeight(this.pos.x, this.pos.z);
       }
     }
 
-    // Wedged against geometry: three seconds of trying and going nowhere is a
-    // rescue teleport, so a pet can never be stuck permanently.
-    if (moving && progress < speed * dt * 0.25) {
+    // Wedged against geometry: the configured stuck interval triggers a rescue
+    // teleport, so a pet can never be stuck permanently.
+    if (moving && progress < speed * dt * movement.stuckProgressFactor) {
       this._stuckT += dt;
-      if (this._stuckT >= STUCK_TIME) this.teleportToOwner();
+      if (this._stuckT >= movement.stuckTime) this.teleportToOwner();
     } else {
       this._stuckT = 0;
     }
@@ -236,16 +259,17 @@ export class Pet {
     this.model.animate(a, dt, t);
   }
 
-  // One roll on the shared physical attack table, at the owner's level.
+  // One roll on the shared physical attack table, using the pet's own stats.
   _bite(tgt) {
     const o = this.owner;
-    const outcome = rollAttack(o.level, tgt.tpl?.level ?? o.level, o.crit);
+    const outcome = rollAttack(this.level, tgt.tpl?.level ?? this.level, this.crit);
     if (outcome === 'miss') {
       this._textOver(tgt, 'Miss', 'miss');
       return;
     }
     const isCrit = outcome === 'crit';
-    const dmg = o.swingDamage() * DAMAGE_FRACTION * (1 + o.ts.petDamageMult) * (isCrit ? 2 : 1);
+    const dmg = this.attackDamage * (0.9 + Math.random() * 0.2)
+      * (1 + o.ts.petDamageMult) * (isCrit ? 2 : 1);
     // Credited to the owner: the mob keeps its existing aggro/XP/loot rules and
     // never learns that a pet exists.
     const dealt = tgt.takeDamage(dmg, o, { isCrit, school: 'physical', silent: true });
@@ -265,15 +289,15 @@ export class Pet {
     const step = Math.min(speed * dt, d);
     const ux = dx / d, uz = dz / d;
     let moved = this._trySlide(ux, uz, step);
-    if (moved <= step * 0.25) {
+    if (moved <= step * this.template.movement.stuckProgressFactor) {
       // Commit to one side for the whole episode — dithering in front of an
       // obstacle looks worse than taking the long way around it.
       if (!this._detour) this._detour = Math.random() < 0.5 ? 1 : -1;
       for (const s of [this._detour, -this._detour]) {
-        const a = s * 1.0; // ~57°
+        const a = s * this.template.movement.detourAngle;
         const cos = Math.cos(a), sin = Math.sin(a);
         const m2 = this._trySlide(ux * cos - uz * sin, ux * sin + uz * cos, step);
-        if (m2 > step * 0.25) { this._detour = s; moved = m2; break; }
+        if (m2 > step * this.template.movement.stuckProgressFactor) { this._detour = s; moved = m2; break; }
       }
     } else {
       this._detour = 0;
@@ -289,9 +313,9 @@ export class Pet {
     const px = p.x, pz = p.z;
     p.x += ux * step;
     p.z += uz * step;
-    this.game.depenetrate(p, PET_RADIUS);
+    this.game.depenetrate(p, this.template.movement.radius);
     const moved = Math.hypot(p.x - px, p.z - pz);
-    if (moved <= step * 0.25) { p.x = px; p.z = pz; return 0; }
+    if (moved <= step * this.template.movement.stuckProgressFactor) { p.x = px; p.z = pz; return 0; }
     return moved;
   }
 

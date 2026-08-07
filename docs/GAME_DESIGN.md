@@ -105,10 +105,14 @@ ignores it).
 | II | Deadly Aim — +5% crit | Pack Leader — pet damage +20% |
 | III | Quiver — ranged swings 0.3s faster | Improved Serpent Sting — +1 tick |
 
-### The wolf pup (pet)
+### Companion templates and the wolf pup
 
-`src/game/entities/Pet.js`. A local companion, kept deliberately small so no
-existing system has to learn about pets:
+`src/game/data/pets.js` defines `PET_TEMPLATES`, and a class references a
+template by id (`CLASSES.ranger.pet = 'wolfPup'`). `src/game/entities/Pet.js`
+resolves that data generically, so another class can gain a companion by
+referencing a template without a class-specific mechanic. Companions remain
+local-only and deliberately small so no existing system has to learn about
+them:
 
 - **Follows** at 2.5m, runs to catch up past 4m (hysteresis, so a strafing owner
   never makes it jitter), **teleports** to the owner's side past 30m or after 3
@@ -120,20 +124,26 @@ existing system has to learn about pets:
 - **Fights** whatever the owner is fighting: it engages while `autoAttack` is on
   against a live hostile target, which the sim turns on for a right-click pull,
   F, and any accepted offensive ability. LMB and Tab never pull or attack. Bites
-  every 2.0s for 60%
-  of the owner's weapon swing, rolling the same physical attack table at the
-  owner's level.
+  every 2.0s with a mean attack damage equal to 60% of the owner's mean weapon
+  swing, then applies the existing ±10% combat variation and the shared physical
+  attack table using the pet's synchronized level and crit. Pack Leader's +20%
+  modifier is applied exactly once to that result.
 - Its bites are **credited to the owner**. That is what keeps `Mob.js` untouched:
   a mob the pet kills still grants XP and loot, and mob AI keeps chasing the
   player it already knows about. **Mobs never retarget the pet.**
 - **Untargetable**: no `userData` id and no click proxy, so Tab-targeting and
   the click raycast cannot see it. It has no nameplate.
-- **HP** is 40% of the owner's max and scales as the owner levels. *Nothing
-  currently damages a pet* — mobs only ever swing at the player — so the pool is
-  future-proofing, and **Mend Pet on a healthy pup is a wasted cast** (overheal
-  is a no-op) exactly like any other overheal. Death (0 HP) despawns it and it
-  returns at full health after 8s beside the owner; releasing after your own
-  death brings it back with you.
+- **Stats** are explicit in the template: max HP is 40% of the owner's max HP,
+  mean attack damage is 60% of the owner's mean weapon swing, armor is 35% of
+  the owner's armor, and crit is 100% of the owner's crit. Its level follows
+  the owner. `refreshStats()` recalculates after level, equipment, or talent
+  changes while preserving the current HP percentage; a dead companion remains
+  at 0 HP.
+- *Nothing currently damages a pet* — mobs only ever swing at the player — so
+  the pool is future-proofing, and **Mend Pet on a healthy pup is a wasted cast**
+  (overheal is a no-op) exactly like any other overheal. Death (0 HP) despawns
+  it and it returns at full health after 8s beside the owner; releasing after
+  your own death brings it back with you.
 - **Not synced in multiplayer.** A remote Ranger renders as a Ranger (hood,
   green leather, quiver) but their pet does not exist on your client. The server
   only ever knew about classes, and it still only knows about classes.

@@ -15,7 +15,7 @@ export const useStore = create((set, get) => ({
 
   // ---- player ----
   player: null, // created at spawn; see Game#createCharacter for shape
-  pet: null,    // { name, hp, maxHp, dead, passive } — companion classes only
+  pet: null,    // { templateId, name, level, hp, maxHp, stats, dead, passive }
 
   // ---- target ----
   target: null, // { kind: 'mob'|'player'|'npc', id, name, level, hp, maxHp, hostile, elite, dead }

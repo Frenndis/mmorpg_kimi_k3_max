@@ -45,8 +45,7 @@ export const CLASSES = {
     baseStats: { str: 7, agi: 12, int: 6, sta: 9, spi: 7 },
     hpPerSta: 10,
     baseHp: 52,
-    // A wolf pup follows this class (see src/game/entities/Pet.js).
-    pet: { model: 'wolf', tint: 0x9aa88a, scale: 0.6, name: 'Wolf Pup' },
+    pet: 'wolfPup',
     starterWeapon: 'huntingBow',
   },
 };

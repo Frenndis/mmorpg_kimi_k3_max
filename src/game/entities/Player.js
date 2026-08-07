@@ -135,6 +135,7 @@ export class Player {
     if (oldMaxHp) this.hp = Math.min(this.hp + (this.maxHp - oldMaxHp), this.maxHp);
     this.crit = ts.crit + stats.agi * 0.001;
     this.dodge = ts.dodge;
+    this.game.pet?.refreshStats();
   }
 
   get weapon() { return this.equipment.weapon || { stats: { dmg: 2, speed: 2.0 }, name: 'Fists' }; }

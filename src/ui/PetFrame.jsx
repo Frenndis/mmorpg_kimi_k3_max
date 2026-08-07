@@ -1,5 +1,5 @@
-// WoW-style pet frame: sits under the player frame, only for classes with a
-// companion. Shows the pet's health and the two commands (Attack / Follow).
+// WoW-style pet frame: sits under the player frame for any active companion.
+// Shows the pet's health and the two commands (Attack / Follow).
 import { useStore } from '../state/store.js'
 import { getGame } from '../game/Game.js'
 import { Bar, GameButton } from './primitives.jsx'
@@ -13,7 +13,7 @@ export default function PetFrame() {
     <div className="unit-frame pet-frame">
       <div className="unit-frame-bars pet-frame-bars">
         <div className="unit-name">
-          {pet.name}
+          {pet.name} <span className="unit-level">Lv {pet.level}</span>
           {pet.dead ? <span className="pet-state"> — reviving…</span>
             : pet.passive ? <span className="pet-state"> — following</span> : null}
         </div>
