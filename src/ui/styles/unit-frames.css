@@ -1,134 +1,246 @@
-/* Emberline unit-frames layer. Existing selectors are intentionally retained during migration. */
+/* Emberline unit grammar: player, target, pet, world mobs, NPCs, and remote
+   players share the same identity/bars/status vocabulary. */
 
-/* ---------- unit frames ---------- */
+/* ---------- persistent frame cluster ---------- */
 .hud-top-left {
   position: absolute;
   top: 14px;
   left: 14px;
   display: flex;
-  gap: 14px;
+  gap: var(--space-3);
   align-items: flex-start;
+  flex-wrap: wrap;
+  max-width: 34vw;
+  pointer-events: none;
 }
+.hud-top-left > * { pointer-events: auto; }
+.pf-stack { display: flex; flex-direction: column; gap: var(--space-2); align-items: flex-start; }
+
 .unit-frame {
+  box-sizing: border-box;
   display: flex;
-  gap: 8px;
-  background: #0d0f14cc;
-  border: 1px solid #8a6d3b;
-  border-radius: 4px;
-  padding: 8px;
-  box-shadow: inset 0 0 10px rgba(0, 0, 0, 0.55);
+  gap: var(--space-2);
+  min-width: 0;
+  padding: var(--space-2);
+  color: var(--color-parchment-100);
+  background: color-mix(in srgb, var(--color-charcoal-900) 92%, transparent);
+  border: 1px solid var(--color-metal-700);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-panel);
 }
-.unit-frame-bars {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  width: 190px;
-}
+.player-frame { width: min(292px, 100%); }
+.target-frame { width: min(286px, 100%); min-height: 76px; }
+.pet-frame { width: min(264px, 100%); padding: 6px var(--space-2); }
+.unit-frame-bars { display: flex; flex: 1 1 auto; flex-direction: column; gap: var(--space-1); min-width: 0; }
+.pet-frame-bars { width: 100%; }
+
 .portrait {
   position: relative;
-  width: 52px;
-  height: 52px;
-  border-radius: 50%;
-  border: 2px solid #8a6d3b;
   display: flex;
+  flex: 0 0 52px;
   align-items: center;
   justify-content: center;
+  width: 52px;
+  height: 52px;
+  color: var(--color-charcoal-950);
   font-size: 24px;
-  color: #06070a;
   font-weight: bold;
   text-shadow: 0 1px 0 rgba(255, 255, 255, 0.35);
-  flex-shrink: 0;
+  border: 2px solid var(--color-metal-700);
+  border-radius: 50%;
 }
 .portrait-level {
   position: absolute;
-  bottom: -4px;
   right: -4px;
-  background: #0d0f14;
-  border: 1px solid #8a6d3b;
-  border-radius: 50%;
-  color: #ffd100;
-  font-size: 10px;
+  bottom: -4px;
+  display: grid;
+  place-items: center;
   width: 18px;
   height: 18px;
+  color: var(--color-amber-300);
+  font-size: 10px;
+  background: var(--color-charcoal-950);
+  border: 1px solid var(--color-metal-700);
+  border-radius: 50%;
+}
+
+/* ---------- shared identity ---------- */
+.unit-identity {
   display: flex;
   align-items: center;
-  justify-content: center;
+  min-width: 0;
+  gap: 5px;
+  flex-wrap: wrap;
+  line-height: 1.2;
 }
-.unit-name { font-size: 13px; color: #fff; text-shadow: 0 1px 2px #000; }
-.lock-on-indicator { color: #ffd100; font-size: 10px; letter-spacing: 0.8px; }
-.lock-on-button {
-  align-self: flex-start;
-  width: 22px;
-  height: 22px;
-  padding: 0;
-  border: 1px solid #8a6d3b;
+.unit-reaction {
+  display: inline-grid;
+  place-items: center;
+  flex: 0 0 16px;
+  width: 16px;
+  height: 16px;
+  font-size: 12px;
+  line-height: 1;
+  border: 1px solid currentColor;
   border-radius: 3px;
-  background: #181c26;
-  color: #c8aa64;
-  cursor: pointer;
-  font-family: inherit;
-  font-size: 16px;
-  line-height: 20px;
 }
-.lock-on-button:hover { border-color: #ffd100; color: #ffd100; }
-.lock-on-button.active {
-  color: #ffd100;
-  border-color: #ffd100;
-  box-shadow: 0 0 8px rgba(255, 209, 0, 0.55);
-}
-
-/* Pet frame: a slimmer unit frame tucked under the player frame (WoW-style). */
-.pf-stack { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
-.pet-frame { padding: 6px 8px; }
-.pet-frame-bars { width: 150px; }
-.pet-state { color: #b8b2a6; font-size: 11px; }
-.pet-commands { display: flex; gap: 6px; }
-.pet-commands .pet-cmd { font-size: 11px; padding: 2px 10px; }
-.unit-level { color: #c8aa64; font-size: 11px; }
-.eat-drink {
-  display: flex;
-  gap: 10px;
-  font-size: 11px;
-  color: #e8c46a;
-  font-style: italic;
-}
-.buff-row { display: flex; gap: 4px; flex-wrap: wrap; }
-.buff-icon {
-  position: relative;
-  font-size: 15px;
-  border: 1px solid #8a6d3b;
-  border-radius: 3px;
-  background: #10131a;
-  padding: 1px 3px;
-}
-.buff-time {
-  position: absolute;
-  bottom: -6px;
-  right: -3px;
-  font-size: 9px;
-  color: #fff;
+.unit-identity-hostile .unit-reaction,
+.np-reaction-hostile { color: var(--color-danger-300); }
+.unit-identity-neutral .unit-reaction,
+.np-reaction-neutral { color: var(--color-amber-300); }
+.unit-identity-friendly .unit-reaction,
+.np-reaction-friendly { color: var(--color-recovery-300); }
+.unit-name {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--color-parchment-100);
+  font-size: var(--font-size-md);
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   text-shadow: 0 1px 2px #000;
 }
-.target-dead {
-  color: #999;
-  font-style: italic;
-  font-size: 13px;
-  padding: 4px 0;
+.unit-level,
+.unit-class,
+.unit-role,
+.unit-kind {
+  color: var(--color-steel-300);
+  font-size: var(--font-size-xs);
+  white-space: nowrap;
 }
-
-.unit-frame {
-  border-color: var(--color-metal-700);
-  background: color-mix(in srgb, var(--color-charcoal-900) 88%, transparent);
-  box-shadow: var(--shadow-panel);
-}
+.unit-level { color: var(--color-amber-300); }
+.unit-class { color: var(--color-cyan-300); }
+.unit-role { color: var(--color-parchment-200); }
+.unit-kind { opacity: 0.72; text-transform: uppercase; letter-spacing: 0.06em; }
+.unit-elite { color: var(--color-amber-300); font-size: 14px; }
+.unit-identity-status { margin-left: auto; }
 .unit-meter { display: grid; grid-template-columns: 44px minmax(0, 1fr); gap: var(--space-1); align-items: center; }
 .meter-label { color: var(--color-steel-300); font-size: var(--font-size-xs); text-transform: uppercase; letter-spacing: 0.06em; }
 .unit-meter .bar { min-width: 0; }
-.unit-name { color: var(--color-parchment-100); }
-.unit-level { color: var(--color-amber-300); }
-.lock-on-button { width: 44px; height: 44px; min-width: 44px; min-height: 44px; line-height: 1; color: var(--color-cyan-300); border-color: var(--color-metal-700); }
+.bar { font-variant-numeric: tabular-nums; }
+
+/* ---------- player status / auras ---------- */
+.unit-status-tray { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.eat-drink { color: var(--color-amber-300); font-size: var(--font-size-xs); font-style: italic; }
+.aura-tray { min-height: 28px; }
+.buff-icon {
+  position: relative;
+  display: grid;
+  place-items: center;
+  min-width: 28px;
+  min-height: 28px;
+  padding: 1px 3px;
+  font-size: 15px;
+  background: var(--color-charcoal-950);
+  border: 1px solid var(--color-metal-700);
+  border-radius: var(--radius-sm);
+}
+.buff-time { position: absolute; right: -3px; bottom: -6px; color: #fff; font-size: 9px; text-shadow: 0 1px 2px #000; }
+
+/* ---------- target / pet controls ---------- */
+.target-health { position: relative; min-width: 0; }
+.target-hp-percent { display: block; color: var(--color-steel-300); font-size: var(--font-size-xs); line-height: 1; text-align: right; font-variant-numeric: tabular-nums; }
+.target-health-unavailable { padding: 4px 0; color: var(--color-steel-300); font-size: var(--font-size-sm); font-style: italic; }
+.target-dead { padding: 4px 0; color: var(--color-danger-300); font-size: var(--font-size-sm); font-style: italic; }
+.target-frame.target-reaction-hostile .unit-name { color: var(--color-danger-300); }
+.target-frame.target-reaction-neutral .unit-name { color: var(--color-amber-300); }
+.target-frame.target-reaction-friendly .unit-name { color: var(--color-cyan-300); }
+.lock-on-indicator { margin-left: var(--space-1); color: var(--color-cyan-300); font-size: var(--font-size-xs); }
+.lock-on-button {
+  align-self: flex-start;
+  flex: 0 0 44px;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  color: var(--color-cyan-300);
+  border-color: var(--color-metal-700);
+}
+.lock-on-button:hover { border-color: var(--color-amber-400); color: var(--color-amber-300); }
 .lock-on-button.active { color: var(--color-amber-300); border-color: var(--color-amber-400); box-shadow: var(--shadow-selected); }
 .lock-on-button .chrome-icon { width: 20px; height: 20px; margin: auto; }
-.lock-on-indicator { margin-left: var(--space-1); }
-.pet-commands .pet-cmd { min-width: 72px; min-height: 36px; padding: var(--space-1) var(--space-2); }
-.buff-icon { min-width: 28px; min-height: 28px; display: grid; place-items: center; }
+.pet-state { display: inline-flex; align-items: center; gap: 3px; font-size: var(--font-size-xs); font-weight: normal; white-space: nowrap; }
+.pet-state-icon { font-size: 13px; }
+.pet-state-following { color: var(--color-cyan-300); }
+.pet-state-passive { color: var(--color-steel-300); }
+.pet-state-attacking { color: var(--color-danger-300); }
+.pet-state-reviving { color: var(--color-amber-300); }
+.pet-commands { display: flex; gap: var(--space-2); }
+.pet-commands .pet-cmd {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-width: 76px;
+  min-height: 36px;
+  padding: var(--space-1) var(--space-2);
+  font-size: var(--font-size-sm);
+}
+.pet-cmd-icon { font-size: 14px; line-height: 1; }
+.pet-commands .pet-cmd.active { color: var(--color-amber-300); border-color: var(--color-amber-400); box-shadow: var(--shadow-selected); }
+.unit-data-muted { color: var(--color-steel-300); font-size: var(--font-size-sm); }
+
+/* ---------- world nameplates ---------- */
+.nameplates {
+  position: absolute;
+  z-index: var(--z-nameplates);
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+.nameplate {
+  position: absolute;
+  top: 0;
+  left: 0;
+  min-width: 132px;
+  max-width: 240px;
+  padding: 4px 7px 5px;
+  color: var(--color-parchment-100);
+  background: color-mix(in srgb, var(--color-charcoal-950) 82%, transparent);
+  border: 1px solid color-mix(in srgb, var(--color-metal-700) 72%, transparent);
+  border-radius: var(--radius-sm);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.45);
+  pointer-events: none;
+  will-change: transform;
+}
+.nameplate.targeted {
+  border-color: var(--color-amber-300);
+  outline: 2px solid color-mix(in srgb, var(--color-amber-400) 72%, transparent);
+  outline-offset: 2px;
+  box-shadow: 0 0 0 1px var(--color-charcoal-950), 0 0 12px color-mix(in srgb, var(--color-amber-400) 46%, transparent);
+}
+.nameplate.targeted::before,
+.nameplate.targeted::after {
+  position: absolute;
+  top: 50%;
+  color: var(--color-amber-300);
+  font-size: 20px;
+  line-height: 1;
+  transform: translateY(-50%);
+}
+.nameplate.targeted::before { content: '['; left: -9px; }
+.nameplate.targeted::after { content: ']'; right: -9px; }
+.nameplate .unit-identity { gap: 4px; }
+.nameplate .unit-name { font-size: var(--font-size-sm); }
+.nameplate .unit-kind { display: none; }
+.nameplate-player .unit-name { color: var(--color-cyan-300); }
+.nameplate-npc .unit-name { color: var(--color-recovery-300); }
+.np-subline { display: flex; align-items: center; gap: 5px; min-height: 11px; margin-top: 3px; color: var(--color-steel-300); font-size: var(--font-size-xs); }
+.np-reaction { white-space: nowrap; }
+.np-aggro-indicator { display: none; color: var(--color-danger-300); font-weight: bold; }
+.nameplate.aggro .np-aggro-indicator { display: inline-block; }
+.np-hp { flex: 1 1 54px; min-width: 40px; height: 5px; overflow: hidden; background: var(--color-charcoal-950); border: 1px solid #000; border-radius: 2px; }
+.np-hp-fill { height: 100%; background: var(--color-recovery-400); transition: width 120ms linear; }
+.nameplate.reaction-hostile .np-hp-fill { background: var(--color-danger-400); }
+.nameplate.reaction-neutral .np-hp-fill { background: var(--color-amber-400); }
+.np-hp.is-hidden { display: none; }
+.np-quest-marker { display: inline-grid; place-items: center; width: 18px; height: 18px; color: var(--color-amber-300); font-size: 17px; font-weight: bold; text-shadow: 0 1px 2px #000; }
+.np-quest-marker.is-hidden { display: none; }
+
+@media (max-width: 1023px) {
+  .hud-top-left { max-width: 34vw; }
+  .target-frame { width: min(286px, calc(100vw - 28px)); }
+}
+@media (max-width: 650px) {
+  .hud-top-left { max-width: calc(100vw - 16px); flex-direction: column; }
+  .player-frame, .pet-frame, .target-frame { width: min(100%, 340px); }
+}

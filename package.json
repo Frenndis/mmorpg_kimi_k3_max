@@ -9,6 +9,7 @@
     "build": "vite build",
     "lint": "oxlint",
     "petcheck": "node scripts/petcheck.mjs",
+    "unitframecheck": "node scripts/unitframecheck.mjs",
     "preview": "vite preview"
   },
   "dependencies": {

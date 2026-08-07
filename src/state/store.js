@@ -15,10 +15,10 @@ export const useStore = create((set, get) => ({
 
   // ---- player ----
   player: null, // created at spawn; see Game#createCharacter for shape
-  pet: null,    // { templateId, name, level, hp, maxHp, stats, dead, passive }
+  pet: null,    // { templateId, name, level, hp, maxHp, stats, dead, passive, petState }
 
   // ---- target ----
-  target: null, // { kind: 'mob'|'player'|'npc', id, name, level, hp, maxHp, hostile, elite, dead }
+  target: null, // { kind, id, name, level, hp, maxHp, hpPct, hostile, reaction, elite, dead, lockable, cls }
   lockOn: false, // explicit camera lock-on state; selection and attacks never set this
 
   // ---- combat feedback ----

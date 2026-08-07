@@ -59,6 +59,15 @@ export class Pet {
   get pos() { return this.group.position; }
   get height() { return this.model.height * this.scale; }
 
+  // Presentation-only state derived from the existing command/assist flags.
+  // It does not add a new pet behavior or alter command resolution.
+  get petState() {
+    if (this.dead) return 'reviving';
+    if (this.passive) return 'passive';
+    const target = this.orderedTarget || (this.game.autoAttack ? this.game.targetEntity : null);
+    return target && target.hostile && !target.dead ? 'attacking' : 'following';
+  }
+
   // Owner level, equipment, and talents are the source of truth. Rebuilding
   // these values never heals a living pet and never resurrects a dead one.
   refreshStats() {
