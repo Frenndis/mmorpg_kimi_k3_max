@@ -62,8 +62,11 @@ const STAT_NAMES = {
 }
 
 const SLOT_NAMES = {
-  head: 'Head', chest: 'Chest', legs: 'Legs', feet: 'Feet',
-  weapon: 'Weapon', offhand: 'Off Hand', trinket: 'Trinket',
+  head: 'Head', neck: 'Neck', shoulders: 'Shoulders', back: 'Back',
+  chest: 'Chest', wrists: 'Wrists', hands: 'Hands', waist: 'Waist',
+  legs: 'Legs', feet: 'Feet', ring1: 'Ring 1', ring2: 'Ring 2',
+  trinket1: 'Trinket 1', trinket2: 'Trinket 2', mainHand: 'Main Hand',
+  offHand: 'Off Hand', ranged: 'Ranged',
 }
 
 export function slotName(slot) {

@@ -279,8 +279,11 @@ death semantics.
 
 - Bags retain 16 slots, stack counts, money, item use/equip behavior and item
   tooltips.
-- Character/equipment keeps the existing seven slots (`head`, `chest`, `legs`,
-  `feet`, `weapon`, `offhand`, `trinket`) and current calculated attributes.
+- Character/equipment presents the canonical equipment slots (`head`, `neck`,
+  `shoulders`, `back`, `chest`, `wrists`, `hands`, `waist`, `legs`, `feet`,
+  `ring1`, `ring2`, `trinket1`, `trinket2`, `mainHand`, `offHand`, `ranged`)
+  and current calculated attributes. Main Hand, Off Hand, and Ranged are shown
+  as a distinct weapon row.
 - Talents keep their three tiers, level-10 unlock and existing `spendTalent`
   intent.
 - Quest Log separates active, complete-ready, and completed entries without

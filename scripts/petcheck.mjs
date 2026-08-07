@@ -80,7 +80,7 @@ try {
     };
     check('Owner level 10 synchronizes pet level and stats', pet.level === 10
       && near(pet.maxHp, player.maxHp * template.healthScale)
-      && near(pet.attackDamage, player.swingDamageMean() * template.damageScale)
+      && near(pet.attackDamage, player.autoAttackDamageMean() * template.damageScale)
       && near(pet.armor, player.armor * template.armorScale)
       && near(pet.crit, player.crit * template.critScale));
     check('Level change recalculates stats', levelTen.attackDamage !== initial.attackDamage
@@ -94,8 +94,8 @@ try {
     const equippedWeaponDamage = pet.attackDamage;
     check('Equipping updates pet damage', !near(equippedWeaponDamage, levelTen.attackDamage));
     check('Equipment refresh preserves HP percentage', near(pet.hp / pet.maxHp, levelTenHpFraction));
-    player.unequip('weapon');
-    check('Unequipping refreshes pet damage', near(pet.attackDamage, player.swingDamageMean() * template.damageScale)
+    player.unequip('ranged');
+    check('Unequipping refreshes pet damage', near(pet.attackDamage, player.autoAttackDamageMean() * template.damageScale)
       && !near(pet.attackDamage, equippedWeaponDamage));
 
     const armorBefore = pet.armor;
@@ -105,6 +105,12 @@ try {
     player.equipItem(chestIndex);
     check('Equipping armor updates pet armor and max HP', pet.armor > armorBefore && pet.maxHp > maxHpBefore);
     player.unequip('chest');
+
+    // Ranger pet damage has an explicit ranged source; restore a bow before
+    // measuring Pack Leader so the assertion is not a 0/0 no-weapon case.
+    game.debugGive('longbow');
+    const rangedIndex = player.bags.findIndex((item) => item?.id === 'longbow');
+    player.equipItem(rangedIndex);
 
     const oldRandom = Math.random;
     const target = {

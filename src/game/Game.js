@@ -18,12 +18,11 @@ import { NPCS, QUESTS, questsForNpc, isQuestComplete, freshQuestState } from './
 import { SPELLS, TALENTS, xpToNext, spellsKnownAt } from './data/classes.js';
 import { ITEM_TEMPLATES, makeItem } from './data/items.js';
 import { generateSpawnAnchors } from './data/spawnPositions.js';
+import { LEGACY_SAVE_KEYS, SAVE_KEY, migrateSave } from './save/migrateSave.js';
 import { useStore } from '../state/store.js';
 
 const INTERACT_RANGE = 4;
 const DEPEN_PASSES = 3;   // depenetration sweeps per move (a corner needs more than one)
-const SAVE_KEY = 'emberfall_save_v3';
-const LEGACY_SAVE_KEYS = ['emberfall_save_v2', 'emberfall_save_v1'];
 const WS_URL = `ws://${location.hostname}:8791`;
 const RELLA_RESPAWN = [NPCS.captainRella.pos[0], NPCS.captainRella.pos[2]];
 const ZONE_NAMES = {
@@ -201,6 +200,10 @@ export class Game {
 
   startAutoAttack() {
     if (!this.isLiveHostileTarget()) {
+      this.autoAttack = false;
+      return false;
+    }
+    if (!this.player.autoAttackWeapon()) {
       this.autoAttack = false;
       return false;
     }
@@ -858,12 +861,13 @@ export class Game {
     const bags = [];
     p.bags.forEach((b, i) => { if (b) bags.push({ i, id: b.id, count: b.count }); });
     return {
-      v: 2,
+      v: 3,
       name: p.name, cls: p.cls, level: p.level, xp: p.xp, money: p.money,
       talentPoints: p.talentPoints, talents: [...p.talents],
       actionBar: [...p.actionBar],
       equipment, bags,
       questState: JSON.parse(JSON.stringify(this.questState)),
+      position: [p.pos.x, p.pos.z],
       respawnPoint: [...(this.respawnPoint || [0, 10])],
     };
   }
@@ -874,55 +878,62 @@ export class Game {
   }
 
   static loadSave() {
-    try {
-      const current = localStorage.getItem(SAVE_KEY);
-      if (current) return JSON.parse(current);
-      for (const key of LEGACY_SAVE_KEYS) {
+    for (const key of [SAVE_KEY, ...LEGACY_SAVE_KEYS]) {
+      try {
         const raw = localStorage.getItem(key);
         if (!raw) continue;
-        const parsed = JSON.parse(raw);
-        localStorage.setItem(SAVE_KEY, JSON.stringify(parsed));
-        return parsed;
-      }
-      return null;
-    } catch { return null; }
+        const migrated = migrateSave(JSON.parse(raw));
+        if (!migrated) continue;
+        if (key !== SAVE_KEY) localStorage.setItem(SAVE_KEY, JSON.stringify(migrated));
+        return migrated;
+      } catch { /* Ignore one malformed key and try the next supported schema. */ }
+    }
+    return null;
   }
 
   applySave(save) {
     const p = this.player;
-    p.level = save.level || 1;
-    p.xp = save.xp || 0;
-    p.money = save.money ?? p.money;
-    p.talentPoints = save.talentPoints || 0;
-    p.talents = save.talents || [];
+    const migrated = migrateSave(save) || {};
+    p.level = migrated.level || 1;
+    p.xp = migrated.xp || 0;
+    p.money = migrated.money ?? p.money;
+    p.talentPoints = migrated.talentPoints || 0;
+    p.talents = migrated.talents || [];
     p.recalcStats();
     p.hp = p.maxHp;
     if (p.classDef.resource !== 'rage') p.resource = p.maxResource;
     p.spells = spellsKnownAt(p.cls, p.level).map((s) => s.id);
-    if (Array.isArray(save.actionBar) && save.actionBar.length === 10) {
-      p.actionBar = save.actionBar.map((id) => (id && p.spells.includes(id) ? id : null));
+    if (Array.isArray(migrated.actionBar) && migrated.actionBar.length === 10) {
+      p.actionBar = migrated.actionBar.map((id) => (id && p.spells.includes(id) ? id : null));
       for (const id of p.spells) if (!p.actionBar.includes(id)) {
         const free = p.actionBar.indexOf(null);
         if (free >= 0) p.actionBar[free] = id;
       }
     }
-    for (const [slot, id] of Object.entries(save.equipment || {})) {
+    for (const [slot, id] of Object.entries(migrated.equipment || {})) {
       if (ITEM_TEMPLATES[id]) p.equipment[slot] = makeItem(id);
     }
-    for (const b of save.bags || []) {
+    for (const b of migrated.bags || []) {
       if (ITEM_TEMPLATES[b.id] && b.i >= 0 && b.i < p.bags.length) {
         p.bags[b.i] = makeItem(b.id, b.count || 1);
       }
     }
     p.recalcStats();
     p._equipWeaponVisual();
-    this.questState = save.questState || {};
-    if (Array.isArray(save.respawnPoint)) {
+    this.questState = migrated.questState || {};
+    if (Array.isArray(migrated.position) && migrated.position.length >= 2) {
+      const x = Number(migrated.position[0]);
+      const z = Number(migrated.position.length >= 3 ? migrated.position[2] : migrated.position[1]);
+      if (Number.isFinite(x) && Number.isFinite(z)) {
+        p.group.position.set(x, this.world.groundHeight(x, z), z);
+      }
+    }
+    if (Array.isArray(migrated.respawnPoint)) {
       // The prior plateau placed Rella at (0,-310). Preserve the player's
       // earned bind while migrating that checkpoint to the expanded world.
-      this.respawnPoint = Math.hypot(save.respawnPoint[0], save.respawnPoint[1] + 310) < 1
+      this.respawnPoint = Math.hypot(migrated.respawnPoint[0], migrated.respawnPoint[1] + 310) < 1
         ? [...RELLA_RESPAWN]
-        : save.respawnPoint;
+        : migrated.respawnPoint;
     }
     this.refreshQuestUI();
     this.updateNpcMarkers();

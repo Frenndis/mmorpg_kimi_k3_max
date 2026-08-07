@@ -10,7 +10,15 @@
 .dialog-window { left: 50%; top: 50%; transform: translate(-50%, -50%); width: 420px; max-width: 420px; }
 .quest-log { left: 60px; top: 80px; width: 380px; max-height: 70vh; overflow-y: auto; }
 .bags-window { right: 18px; bottom: 90px; }
-.character-window { left: 60px; top: 70px; width: 430px; max-width: 430px; }
+.character-window {
+  left: 50%;
+  top: 50%;
+  width: min(720px, calc(100vw - 24px));
+  max-width: 720px;
+  max-height: min(86vh, 760px);
+  transform: translate(-50%, -50%);
+  overflow: auto;
+}
 .talents-window { left: 50%; top: 50%; transform: translate(-50%, -50%); width: 440px; max-width: 440px; }
 .help-window { left: 50%; top: 50%; transform: translate(-50%, -50%); width: 340px; }
 

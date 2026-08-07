@@ -5,14 +5,28 @@ import { IconTile, Panel, Money, Slot } from './primitives.jsx'
 import ItemTooltip from './ItemTooltip.jsx'
 import { itemIcon, rarityColor, slotName } from './util.js'
 
-// Roughly body-shaped arrangement for the paper-doll.
-const DOLL_LAYOUT = [
-  ['head'],
-  ['chest'],
-  ['legs'],
-  ['feet'],
-  ['weapon', 'offhand', 'trinket'],
+const GEAR_ROWS = [
+  ['head', 'neck', 'shoulders'],
+  ['back', 'chest', 'wrists'],
+  ['hands', 'waist', 'legs'],
+  ['feet', 'ring1', 'ring2'],
+  ['trinket1', 'trinket2'],
 ]
+const WEAPON_SLOTS = ['mainHand', 'offHand', 'ranged']
+
+function StatGroup({ title, rows }) {
+  return (
+    <section className="char-stat-group">
+      <h3 className="char-stat-heading">{title}</h3>
+      {rows.map(([label, value]) => (
+        <div className="stat-line" key={label}>
+          <span>{label}</span>
+          <strong>{value}</strong>
+        </div>
+      ))}
+    </section>
+  )
+}
 
 export default function CharacterWindow() {
   const open = useStore((s) => s.windows.character)
@@ -23,68 +37,79 @@ export default function CharacterWindow() {
   const game = getGame()
   const st = player.stats || {}
 
+  const renderSlot = (slot) => {
+    const item = player.equipment?.[slot]
+    const label = slotName(slot)
+    return (
+      <Slot
+        as="button"
+        type="button"
+        key={slot}
+        className={`doll-slot ${item ? 'has-item' : 'empty-slot'}`}
+        style={item ? { borderColor: rarityColor(item) } : undefined}
+        title={item ? `${item.name} — Click to unequip` : label}
+        aria-label={item ? `${label}: ${item.name}. Click to unequip` : `${label}: empty`}
+        onClick={() => {
+          if (!item || !game) return
+          game.player.unequip(slot)
+          game.syncStore(true)
+          setTip(null)
+        }}
+        onMouseMove={(e) => item && setTip({ item, x: e.clientX, y: e.clientY, hint: 'Click to unequip' })}
+        onMouseLeave={() => setTip(null)}
+        onFocus={(e) => item && setTip({ item, x: e.currentTarget.getBoundingClientRect().right, y: e.currentTarget.getBoundingClientRect().bottom, hint: 'Click to unequip' })}
+        onBlur={() => setTip(null)}
+        aria-describedby={item && tip?.item === item ? 'item-tooltip' : undefined}
+      >
+        {item ? (
+          <IconTile className="bag-icon">{itemIcon(item)}</IconTile>
+        ) : (
+          <span className="doll-slot-label">{label}</span>
+        )}
+      </Slot>
+    )
+  }
+
+  const vitality = [
+    ['Health', `${player.hp} / ${player.maxHp}`],
+    [player.resourceName, `${player.resource} / ${player.maxResource}`],
+  ]
+  const offense = [['Critical Strike', `${(player.crit * 100).toFixed(1)}%`]]
+  const defense = [['Armor', player.armor]]
+  const attributes = [
+    ['Strength', st.str], ['Agility', st.agi], ['Intellect', st.int],
+    ['Stamina', st.sta], ['Spirit', st.spi],
+  ]
+
   return (
     <>
-      <Panel title={player.name} className="character-window" onClose={() => closeWindow('character')}>
+      <Panel title="Character" className="character-window" onClose={() => closeWindow('character')}>
+        <div className="character-identity">
+          <div className="char-stats-title" style={{ color: player.classDef?.color }}>{player.name}</div>
+          <div className="char-stats-sub">Level {player.level} {player.classDef?.name}</div>
+        </div>
         <div className="char-columns">
-          <div className="paper-doll">
-            {DOLL_LAYOUT.map((row, ri) => (
-              <div className="doll-row" key={ri}>
-                {row.map((slot) => {
-                  const item = player.equipment?.[slot]
-                  return (
-                    <Slot
-                      as="button"
-                      type="button"
-                      key={slot}
-                      className="doll-slot"
-                      style={item ? { borderColor: rarityColor(item) } : undefined}
-                      title={item ? undefined : slotName(slot)}
-                      onClick={() => {
-                        if (!item || !game) return
-                        game.player.unequip(slot)
-                        game.syncStore(true)
-                        setTip(null)
-                      }}
-                      onMouseMove={(e) =>
-                        item && setTip({ item, x: e.clientX, y: e.clientY, hint: 'Click to unequip' })
-                      }
-                      onMouseLeave={() => setTip(null)}
-                      onFocus={(e) => item && setTip({ item, x: e.currentTarget.getBoundingClientRect().right, y: e.currentTarget.getBoundingClientRect().bottom, hint: 'Click to unequip' })}
-                      onBlur={() => setTip(null)}
-                      aria-describedby={item && tip?.item === item ? 'item-tooltip' : undefined}
-                    >
-                      {item ? (
-                        <IconTile className="bag-icon">{itemIcon(item)}</IconTile>
-                      ) : (
-                        <span className="doll-slot-label">{slotName(slot)}</span>
-                      )}
-                    </Slot>
-                  )
-                })}
-              </div>
+          <div className="paper-doll" aria-label="Equipment">
+            <div className="equipment-label">Armor &amp; Accessories</div>
+            {GEAR_ROWS.map((row, ri) => (
+              <div className="doll-row" key={ri}>{row.map(renderSlot)}</div>
             ))}
+            <div className="equipment-label weapon-label">Weapons</div>
+            <div className="weapon-row">
+              {WEAPON_SLOTS.map((slot) => (
+                <div className="weapon-slot-cell" key={slot}>
+                  <div className="weapon-slot-name">{slotName(slot)}</div>
+                  {renderSlot(slot)}
+                </div>
+              ))}
+            </div>
           </div>
           <div className="char-stats">
-            <div className="char-stats-title" style={{ color: player.classDef?.color }}>
-              {player.name}
-            </div>
-            <div className="char-stats-sub">
-              Level {player.level} {player.classDef?.name}
-            </div>
-            <div className="stat-line">Health: {player.hp} / {player.maxHp}</div>
-            <div className="stat-line">
-              {player.resourceName}: {player.resource} / {player.maxResource}
-            </div>
-            <div className="quest-section">Attributes</div>
-            <div className="stat-line">Strength: {st.str}</div>
-            <div className="stat-line">Agility: {st.agi}</div>
-            <div className="stat-line">Intellect: {st.int}</div>
-            <div className="stat-line">Stamina: {st.sta}</div>
-            <div className="stat-line">Spirit: {st.spi}</div>
-            <div className="stat-line">Armor: {player.armor}</div>
-            <div className="stat-line">Crit: {(player.crit * 100).toFixed(1)}%</div>
-            <div className="stat-line char-money">Coin: <Money value={player.money} /></div>
+            <StatGroup title="Vitality" rows={vitality} />
+            <StatGroup title="Offense" rows={offense} />
+            <StatGroup title="Defense" rows={defense} />
+            <StatGroup title="Attributes" rows={attributes} />
+            <div className="stat-line char-money"><span>Coin</span><strong><Money value={player.money} /></strong></div>
           </div>
         </div>
       </Panel>

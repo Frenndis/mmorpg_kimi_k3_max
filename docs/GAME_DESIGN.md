@@ -100,6 +100,11 @@ regen, identical drinking. Only the label on the bar changes
 player from a 3y swing to a 25y shot, so no melee weapon and no melee class can
 ever take the ranged path.
 
+Equipment keeps the bow in the canonical `ranged` slot and melee weapons in
+`mainHand`. The Ranger's auto-attack and ranged weapon-scaling abilities read
+only `ranged`; other classes read `mainHand` for auto-attacks and melee weapon
+multipliers. A Ranger without a ranged weapon has no implicit melee fallback.
+
 | | Melee auto-attack | Ranged auto-attack |
 |---|---|---|
 | Reach | 3y | 25y |

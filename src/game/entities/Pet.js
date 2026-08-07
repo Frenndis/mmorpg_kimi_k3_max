@@ -76,7 +76,9 @@ export class Pet {
     } else {
       this.hp = Math.min(nextMaxHp, Math.max(0, oldHp));
     }
-    this.attackDamage = o.swingDamageMean() * this.template.damageScale;
+    // Pet damage follows the owner's active auto-attack weapon profile. A
+    // Ranger without a bow therefore has no silent main-hand damage source.
+    this.attackDamage = o.autoAttackDamageMean() * this.template.damageScale;
     this.armor = o.armor * this.template.armorScale;
     this.crit = o.crit * this.template.critScale;
     this.stats.attackDamage = this.attackDamage;

@@ -83,7 +83,16 @@
 .cs-note { font-size: 11px; color: #777; font-style: italic; }
 
 /* ---------- character window ---------- */
-.char-columns { display: flex; gap: 16px; }
+.character-identity {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  border-bottom: 1px solid var(--color-metal-700);
+  padding-bottom: 8px;
+  margin-bottom: 12px;
+}
+.char-columns { display: flex; gap: 16px; align-items: flex-start; }
 .paper-doll {
   display: flex;
   flex-direction: column;
@@ -95,6 +104,19 @@
   padding: 12px;
 }
 .doll-row { display: flex; gap: 5px; }
+.weapon-row { display: flex; align-items: flex-start; gap: 7px; }
+.weapon-slot-cell { display: flex; flex-direction: column; align-items: center; gap: 3px; }
+.weapon-slot-name { color: var(--color-steel-300); font-size: 9px; white-space: nowrap; }
+.equipment-label {
+  width: 100%;
+  color: var(--color-steel-300);
+  font-size: 10px;
+  letter-spacing: 1px;
+  text-align: center;
+  text-transform: uppercase;
+  margin-bottom: 2px;
+}
+.weapon-label { margin-top: 5px; }
 .doll-slot {
   width: 44px;
   height: 44px;
@@ -114,11 +136,30 @@
   text-transform: uppercase;
   pointer-events: none;
 }
-.char-stats { flex: 1; font-size: 13px; }
+.char-stats { flex: 1; min-width: 190px; font-size: 13px; }
 .char-stats-title { font-size: 16px; }
 .char-stats-sub { color: #999; font-size: 12px; margin-bottom: 8px; }
-.stat-line { color: #ddd; margin: 2px 0; }
+.char-stat-group { margin: 0 0 10px; }
+.char-stat-heading {
+  color: var(--color-amber-300);
+  border-bottom: 1px solid var(--color-metal-700);
+  font-size: 11px;
+  letter-spacing: 1px;
+  margin: 0 0 4px;
+  padding-bottom: 3px;
+  text-transform: uppercase;
+}
+.stat-line { color: #ddd; display: flex; justify-content: space-between; gap: 10px; margin: 3px 0; }
+.stat-line strong { color: #fff; font-weight: normal; text-align: right; }
 .char-money { color: #e8c46a; margin-top: 8px; }
+
+@media (max-width: 620px) {
+  .character-window { max-height: calc(100vh - 16px); }
+  .character-identity { align-items: flex-start; flex-direction: column; gap: 3px; }
+  .char-columns { align-items: stretch; flex-direction: column; }
+  .paper-doll { width: 100%; }
+  .char-stats { min-width: 0; }
+}
 
 /* ---------- talents ---------- */
 .talents-points { color: #ffd100; font-size: 15px; margin-bottom: 8px; }

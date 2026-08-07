@@ -8,7 +8,11 @@ export const RARITY = {
   epic: { id: 'epic', name: 'Epic', color: '#a335ee', order: 4 },
 };
 
-export const SLOTS = ['head', 'chest', 'legs', 'feet', 'weapon', 'offhand', 'trinket'];
+export const SLOTS = [
+  'head', 'neck', 'shoulders', 'back', 'chest', 'wrists', 'hands', 'waist',
+  'legs', 'feet', 'ring1', 'ring2', 'trinket1', 'trinket2', 'mainHand',
+  'offHand', 'ranged',
+];
 
 // Item templates. Stats scale with ilvl (= required level roughly).
 const T = (id, name, slot, rarity, ilvl, stats, extra = {}) => ({
@@ -16,64 +20,67 @@ const T = (id, name, slot, rarity, ilvl, stats, extra = {}) => ({
 });
 
 function computePrice(slot, rarity, ilvl) {
-  const slotMult = { weapon: 4, chest: 3, legs: 2.5, head: 2, feet: 1.5, offhand: 2, trinket: 3, none: 0.3 }[slot] ?? 1;
+  const slotMult = {
+    mainHand: 4, ranged: 4, chest: 3, legs: 2.5, head: 2, feet: 1.5,
+    offHand: 2, trinket1: 3, trinket2: 3, ring1: 2, ring2: 2, none: 0.3,
+  }[slot] ?? 1;
   const rarMult = { poor: 0.4, common: 1, uncommon: 3, rare: 8, epic: 20 }[rarity] ?? 1;
   return Math.max(1, Math.round(slotMult * rarMult * (2 + ilvl * 1.5)));
 }
 
 export const ITEM_TEMPLATES = {
   // Starter / vendor whites
-  wornSword: T('wornSword', 'Worn Shortsword', 'weapon', 'common', 1, { dmg: 4, speed: 2.2 }),
-  wornStaff: T('wornStaff', 'Worn Staff', 'weapon', 'common', 1, { dmg: 3, speed: 2.6, int: 1 }),
-  wornMace: T('wornMace', 'Worn Mace', 'weapon', 'common', 1, { dmg: 3, speed: 2.4, spi: 1 }),
+  wornSword: T('wornSword', 'Worn Shortsword', 'mainHand', 'common', 1, { dmg: 4, speed: 2.2 }),
+  wornStaff: T('wornStaff', 'Worn Staff', 'mainHand', 'common', 1, { dmg: 3, speed: 2.6, int: 1 }),
+  wornMace: T('wornMace', 'Worn Mace', 'mainHand', 'common', 1, { dmg: 3, speed: 2.4, spi: 1 }),
   // `ranged: true` is what makes an auto-attack fire an arrow (25y reach)
-  // instead of swinging in melee — see Player#isRanged.
-  huntingBow: T('huntingBow', 'Worn Hunting Bow', 'weapon', 'common', 1, { dmg: 5, speed: 2.6, agi: 1 }, { ranged: true }),
+  // instead of swinging in melee — see Player#weaponFor/autoAttackWeapon.
+  huntingBow: T('huntingBow', 'Worn Hunting Bow', 'ranged', 'common', 1, { dmg: 5, speed: 2.6, agi: 1 }, { ranged: true }),
   clothVest: T('clothVest', 'Frayed Cloth Vest', 'chest', 'common', 1, { armor: 3 }),
   clothPants: T('clothPants', 'Frayed Cloth Pants', 'legs', 'common', 1, { armor: 2 }),
   clothShoes: T('clothShoes', 'Frayed Cloth Shoes', 'feet', 'common', 1, { armor: 1 }),
 
   // Vendor upgrades (white)
-  footmanSword: T('footmanSword', 'Footman\'s Sword', 'weapon', 'common', 4, { dmg: 8, speed: 2.2 }, { buyPrice: 45 }),
-  acolyteStaff: T('acolyteStaff', 'Acolyte\'s Staff', 'weapon', 'common', 4, { dmg: 6, speed: 2.6, int: 3 }, { buyPrice: 48 }),
-  lightMace: T('lightMace', 'Cleric\'s Light Mace', 'weapon', 'common', 4, { dmg: 6, speed: 2.4, spi: 3 }, { buyPrice: 46 }),
-  longbow: T('longbow', 'Fletcher\'s Longbow', 'weapon', 'common', 4, { dmg: 7, speed: 2.6, agi: 3 }, { buyPrice: 47, ranged: true }),
+  footmanSword: T('footmanSword', 'Footman\'s Sword', 'mainHand', 'common', 4, { dmg: 8, speed: 2.2 }, { buyPrice: 45 }),
+  acolyteStaff: T('acolyteStaff', 'Acolyte\'s Staff', 'mainHand', 'common', 4, { dmg: 6, speed: 2.6, int: 3 }, { buyPrice: 48 }),
+  lightMace: T('lightMace', 'Cleric\'s Light Mace', 'mainHand', 'common', 4, { dmg: 6, speed: 2.4, spi: 3 }, { buyPrice: 46 }),
+  longbow: T('longbow', 'Fletcher\'s Longbow', 'ranged', 'common', 4, { dmg: 7, speed: 2.6, agi: 3 }, { buyPrice: 47, ranged: true }),
   paddedVest: T('paddedVest', 'Padded Vest', 'chest', 'common', 4, { armor: 8, sta: 2 }, { buyPrice: 30 }),
   paddedLegs: T('paddedLegs', 'Padded Leggings', 'legs', 'common', 4, { armor: 6, sta: 2 }, { buyPrice: 24 }),
   paddedBoots: T('paddedBoots', 'Padded Boots', 'feet', 'common', 4, { armor: 4, sta: 1 }, { buyPrice: 18 }),
 
   // Quest rewards (green)
-  dawnshireBlade: T('dawnshireBlade', 'Dawnshire Defender', 'weapon', 'uncommon', 5, { dmg: 12, speed: 2.3, str: 3, sta: 2 }),
-  emberStaff: T('emberStaff', 'Staff of the Vale', 'weapon', 'uncommon', 5, { dmg: 9, speed: 2.6, int: 5, spi: 2 }),
-  abbeyMace: T('abbeyMace', 'Abbey Mace of Light', 'weapon', 'uncommon', 5, { dmg: 9, speed: 2.4, int: 3, spi: 4 }),
-  dawnreachBow: T('dawnreachBow', 'Dawnreach Recurve', 'weapon', 'uncommon', 5, { dmg: 11, speed: 2.6, agi: 5, sta: 2 }, { ranged: true }),
+  dawnshireBlade: T('dawnshireBlade', 'Dawnshire Defender', 'mainHand', 'uncommon', 5, { dmg: 12, speed: 2.3, str: 3, sta: 2 }),
+  emberStaff: T('emberStaff', 'Staff of the Vale', 'mainHand', 'uncommon', 5, { dmg: 9, speed: 2.6, int: 5, spi: 2 }),
+  abbeyMace: T('abbeyMace', 'Abbey Mace of Light', 'mainHand', 'uncommon', 5, { dmg: 9, speed: 2.4, int: 3, spi: 4 }),
+  dawnreachBow: T('dawnreachBow', 'Dawnreach Recurve', 'ranged', 'uncommon', 5, { dmg: 11, speed: 2.6, agi: 5, sta: 2 }, { ranged: true }),
 
   // Plateau milestone weapons: Whiskerfang's level-5 weapon remains useful,
   // but no longer has to carry a character all the way to Crownspire.
-  amberstepBlade: T('amberstepBlade', 'Amberstep Edge', 'weapon', 'uncommon', 9, { dmg: 22, speed: 2.3, str: 6, sta: 4 }),
-  amberstepStaff: T('amberstepStaff', 'Beacon-Tender Staff', 'weapon', 'uncommon', 9, { dmg: 17, speed: 2.6, int: 9, spi: 5 }),
-  amberstepMace: T('amberstepMace', 'Dawnward Scepter', 'weapon', 'uncommon', 9, { dmg: 16, speed: 2.4, int: 6, spi: 8 }),
-  amberstepBow: T('amberstepBow', 'Windcarved Recurve', 'weapon', 'uncommon', 9, { dmg: 21, speed: 2.6, agi: 9, sta: 4 }, { ranged: true }),
-  sunscarWard: T('sunscarWard', 'Sunscar Warding Stone', 'trinket', 'uncommon', 12, { armor: 8, sta: 7, spi: 4 }),
+  amberstepBlade: T('amberstepBlade', 'Amberstep Edge', 'mainHand', 'uncommon', 9, { dmg: 22, speed: 2.3, str: 6, sta: 4 }),
+  amberstepStaff: T('amberstepStaff', 'Beacon-Tender Staff', 'mainHand', 'uncommon', 9, { dmg: 17, speed: 2.6, int: 9, spi: 5 }),
+  amberstepMace: T('amberstepMace', 'Dawnward Scepter', 'mainHand', 'uncommon', 9, { dmg: 16, speed: 2.4, int: 6, spi: 8 }),
+  amberstepBow: T('amberstepBow', 'Windcarved Recurve', 'ranged', 'uncommon', 9, { dmg: 21, speed: 2.6, agi: 9, sta: 4 }, { ranged: true }),
+  sunscarWard: T('sunscarWard', 'Sunscar Warding Stone', 'trinket1', 'uncommon', 12, { armor: 8, sta: 7, spi: 4 }),
   gloamguardCoat: T('gloamguardCoat', 'Gloamguard Coat', 'chest', 'uncommon', 13, { armor: 24, sta: 8, spi: 4 }),
-  stormforgedBlade: T('stormforgedBlade', 'Stormforged Longblade', 'weapon', 'rare', 15, { dmg: 34, speed: 2.3, str: 10, sta: 7 }),
-  stormforgedStaff: T('stormforgedStaff', 'Crownspire Stormstaff', 'weapon', 'rare', 15, { dmg: 27, speed: 2.6, int: 15, spi: 8 }),
-  stormforgedMace: T('stormforgedMace', 'Crownwatch Beacon-Mace', 'weapon', 'rare', 15, { dmg: 26, speed: 2.4, int: 10, spi: 12 }),
-  stormforgedBow: T('stormforgedBow', 'Harrier-Sky Bow', 'weapon', 'rare', 15, { dmg: 33, speed: 2.6, agi: 15, sta: 7 }, { ranged: true }),
-  crownwatchSeal: T('crownwatchSeal', 'Seal of Crownwatch', 'trinket', 'rare', 15, { str: 5, agi: 5, int: 5, sta: 8, spi: 5 }),
+  stormforgedBlade: T('stormforgedBlade', 'Stormforged Longblade', 'mainHand', 'rare', 15, { dmg: 34, speed: 2.3, str: 10, sta: 7 }),
+  stormforgedStaff: T('stormforgedStaff', 'Crownspire Stormstaff', 'mainHand', 'rare', 15, { dmg: 27, speed: 2.6, int: 15, spi: 8 }),
+  stormforgedMace: T('stormforgedMace', 'Crownwatch Beacon-Mace', 'mainHand', 'rare', 15, { dmg: 26, speed: 2.4, int: 10, spi: 12 }),
+  stormforgedBow: T('stormforgedBow', 'Harrier-Sky Bow', 'ranged', 'rare', 15, { dmg: 33, speed: 2.6, agi: 15, sta: 7 }, { ranged: true }),
+  crownwatchSeal: T('crownwatchSeal', 'Seal of Crownwatch', 'trinket1', 'rare', 15, { str: 5, agi: 5, int: 5, sta: 8, spi: 5 }),
 
   // Descent / Emberwild gear now belongs to the 16-20 campaign.
   scoutCloak: T('scoutCloak', 'Scout\'s Treads', 'feet', 'uncommon', 15, { armor: 15, agi: 8, sta: 6 }),
   valeguardChest: T('valeguardChest', 'Valeguard Chestpiece', 'chest', 'uncommon', 19, { armor: 36, sta: 12, str: 8 }),
 
   // Boss drops
-  whiskerfangBlade: T('whiskerfangBlade', 'Whiskerfang Shiv', 'weapon', 'uncommon', 5, { dmg: 11, speed: 1.8, agi: 4 }),
+  whiskerfangBlade: T('whiskerfangBlade', 'Whiskerfang Shiv', 'mainHand', 'uncommon', 5, { dmg: 11, speed: 1.8, agi: 4 }),
   whiskerfangCap: T('whiskerfangCap', 'Chief\'s Ratty Cap', 'head', 'uncommon', 5, { armor: 8, sta: 4, agi: 2 }),
-  miraCharm: T('miraCharm', 'Charm of Lake Mira', 'trinket', 'uncommon', 4, { spi: 3, sta: 2 }),
-  karholdSignet: T('karholdSignet', 'Karhold Signet', 'trinket', 'rare', 20, { sta: 13, str: 10 }),
-  emberwoldBow: T('emberwoldBow', 'Emberwild Warblade', 'weapon', 'rare', 20, { dmg: 45, speed: 2.4, str: 13, sta: 9 }),
+  miraCharm: T('miraCharm', 'Charm of Lake Mira', 'trinket1', 'uncommon', 4, { spi: 3, sta: 2 }),
+  karholdSignet: T('karholdSignet', 'Karhold Signet', 'trinket1', 'rare', 20, { sta: 13, str: 10 }),
+  emberwoldBow: T('emberwoldBow', 'Emberwild Warblade', 'mainHand', 'rare', 20, { dmg: 45, speed: 2.4, str: 13, sta: 9 }),
   ashenCowl: T('ashenCowl', 'Ashen Cowl', 'head', 'rare', 19, { armor: 28, int: 16, spi: 10 }),
-  heartOfEmber: T('heartOfEmber', 'Heart of the Ember', 'trinket', 'epic', 20, { int: 18, sta: 14, spi: 12 }),
+  heartOfEmber: T('heartOfEmber', 'Heart of the Ember', 'trinket1', 'epic', 20, { int: 18, sta: 14, spi: 12 }),
 
   // Consumables / misc
   breadLoaf: T('breadLoaf', 'Crusty Bread', 'none', 'common', 1, {}, { consumable: { eat: 60 }, buyPrice: 2, stack: 20 }),

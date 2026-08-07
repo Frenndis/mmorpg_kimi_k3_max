@@ -42,7 +42,11 @@ export class Player {
     this.inCombat = false;
     this._combatTimer = 0;
 
-    this.equipment = { head: null, chest: null, legs: null, feet: null, weapon: null, offhand: null, trinket: null };
+    this.equipment = {
+      head: null, neck: null, shoulders: null, back: null, chest: null, wrists: null,
+      hands: null, waist: null, legs: null, feet: null, ring1: null, ring2: null,
+      trinket1: null, trinket2: null, mainHand: null, offHand: null, ranged: null,
+    };
     this.bags = new Array(16).fill(null);
     this.spells = spellsKnownAt(cls, 1).map((s) => s.id);
     this.actionBar = new Array(10).fill(null);
@@ -74,7 +78,8 @@ export class Player {
 
     // Starter gear (the weapon is class data — see CLASSES[cls].starterWeapon).
     const starterWeapon = this.classDef.starterWeapon || 'wornSword';
-    this.equipment.weapon = { ...ITEM_TEMPLATES[starterWeapon], uid: 9001, count: 1 };
+    const starter = ITEM_TEMPLATES[starterWeapon];
+    this.equipment[starter.ranged ? 'ranged' : 'mainHand'] = { ...starter, uid: 9001, count: 1 };
     this.equipment.chest = { ...ITEM_TEMPLATES.clothVest, uid: 9002, count: 1 };
     this.equipment.legs = { ...ITEM_TEMPLATES.clothPants, uid: 9003, count: 1 };
     this.equipment.feet = { ...ITEM_TEMPLATES.clothShoes, uid: 9004, count: 1 };
@@ -95,9 +100,30 @@ export class Player {
   get pos() { return this.group.position; }
   get height() { return this.model.height; }
   get resourceName() { return this.classDef.resource === 'rage' ? 'Rage' : (this.classDef.resourceLabel || 'Mana'); }
-  // Auto-attacks fire arrows instead of swinging when the equipped weapon is
-  // ranged. Melee classes can never see this: no melee weapon carries the flag.
-  get isRanged() { return !!this.weapon.ranged; }
+  // Resolve an action's one authoritative weapon source. Passive gear stats
+  // are aggregated separately in recalcStats(), but damage/speed never mix
+  // main-hand and ranged profiles for a single action.
+  weaponFor(mode = 'melee') {
+    if (mode === 'ranged') {
+      const ranged = this.equipment.ranged;
+      return ranged?.ranged ? ranged : null;
+    }
+    if (mode === 'auto' || mode === 'autoAttack') {
+      return this.cls === 'ranger' ? this.weaponFor('ranged') : this.equipment.mainHand || this.fists;
+    }
+    return this.equipment.mainHand || this.fists;
+  }
+
+  autoAttackWeapon() { return this.weaponFor('autoAttack'); }
+
+  get fists() {
+    return { id: 'fists', stats: { dmg: 2, speed: 2.0 }, name: 'Fists', slot: 'mainHand' };
+  }
+
+  // Kept as a narrow compatibility alias for non-ranged melee calculations.
+  get weapon() { return this.weaponFor('melee'); }
+
+  get isRanged() { return !!this.autoAttackWeapon()?.ranged; }
 
   talentState() {
     const s = baseTalentState();
@@ -138,8 +164,6 @@ export class Player {
     this.game.pet?.refreshStats();
   }
 
-  get weapon() { return this.equipment.weapon || { stats: { dmg: 2, speed: 2.0 }, name: 'Fists' }; }
-
   // Weapon-damage multiplier of a weapon-scaling spell, talents folded in.
   // One place, so the tooltip and the swing can never disagree.
   weaponSpellMult(spell) {
@@ -150,14 +174,17 @@ export class Player {
   }
 
   // Deterministic mean damage — used by tooltips so the number is stable.
-  swingDamageMean() {
-    const w = this.weapon;
+  swingDamageMean(mode = 'melee') {
+    const w = typeof mode === 'string' ? this.weaponFor(mode) : mode;
+    if (!w) return 0;
     return w.stats.dmg * (1 + this.stats.str * 0.04);
   }
 
+  autoAttackDamageMean() { return this.swingDamageMean(this.autoAttackWeapon()); }
+
   spellDamageMean(spell) {
     if (!spell.damage) return 0;
-    if (spell.damage.mult) return this.swingDamageMean() * this.weaponSpellMult(spell);
+    if (spell.damage.mult) return this.swingDamageMean(spell.ranged ? 'ranged' : 'melee') * this.weaponSpellMult(spell);
     let dmg = spell.damage.base + (spell.damage.intScale || 0) * this.stats.int;
     if (spell.damage.school === 'fire') dmg *= 1 + this.ts.fireMult;
     return dmg;
@@ -171,8 +198,9 @@ export class Player {
     return [Math.max(1, Math.round(mean * 0.9)), Math.max(1, Math.round(mean * 1.1))];
   }
 
-  swingDamage() {
-    const w = this.weapon;
+  swingDamage(mode = 'melee') {
+    const w = typeof mode === 'string' ? this.weaponFor(mode) : mode;
+    if (!w) return 0;
     const base = w.stats.dmg * (1 + this.stats.str * 0.04);
     return base * (0.9 + Math.random() * 0.2);
   }
@@ -195,7 +223,7 @@ export class Player {
 
   spellDamage(spell) {
     if (!spell.damage) return 0;
-    if (spell.damage.mult) return this.swingDamage() * this.weaponSpellMult(spell);
+    if (spell.damage.mult) return this.swingDamage(spell.ranged ? 'ranged' : 'melee') * this.weaponSpellMult(spell);
     let dmg = spell.damage.base + (spell.damage.intScale || 0) * this.stats.int;
     if (spell.damage.school === 'fire') dmg *= 1 + this.ts.fireMult;
     return dmg * (0.9 + Math.random() * 0.2);
@@ -383,8 +411,13 @@ export class Player {
       this.model.socket?.remove(this.weaponMesh);
       this.weaponMesh = null;
     }
-    if (this.model.socket && this.equipment.weapon) {
-      this.weaponMesh = buildWeaponMesh(this.equipment.weapon.id);
+    // Show the active/preferred profile. A Ranger's bow wins when equipped;
+    // otherwise a carried main-hand remains a useful visual without changing
+    // the Ranger's no-melee-fallback combat rule.
+    const visualWeapon = this.autoAttackWeapon() || this.equipment.mainHand || this.equipment.ranged;
+    if (this.model.socket && visualWeapon) {
+      this.weaponMesh = buildWeaponMesh(visualWeapon.id);
+      this.weaponMesh.userData.itemId = visualWeapon.id;
       this.model.socket.add(this.weaponMesh);
     }
   }
@@ -487,6 +520,7 @@ export class Player {
     if (this.classDef.resource === 'rage' ? this.resource < this.spellCost(spell) : this.resource < this.spellCost(spell) && !this._clearcastReady) {
       return { ok: false, reason: `Not enough ${this.resourceName.toLowerCase()}` };
     }
+    if (spell.ranged && !this.weaponFor('ranged')) return { ok: false, reason: 'Requires a ranged weapon' };
     const needsHostile = !spell.selfTarget && !spell.aoe && (spell.damage || spell.dot || spell.charge || spell.root);
     if (needsHostile) {
       if (!target || target.dead || !target.hostile) return { ok: false, reason: 'No target' };
@@ -609,7 +643,7 @@ export class Player {
     }
     if (spell.dot && target) {
       let dotDmg;
-      if (spell.dot.mult) dotDmg = this.swingDamage() * spell.dot.mult;
+      if (spell.dot.mult) dotDmg = this.swingDamage(spell.ranged ? 'ranged' : 'melee') * spell.dot.mult;
       else dotDmg = spell.dot.base + (spell.dot.intScale || 0) * this.stats.int;
       let ticks = spell.dot.ticks;
       if (spell.id === 'shadowWordPain') ticks += this.ts.swpTicks;
@@ -690,7 +724,7 @@ export class Player {
     const g = this.game;
     const outcome = this.meleeRoll(target);
     const isCrit = outcome === 'crit';
-    const dmg = outcome === 'miss' ? 0 : this.swingDamage() * mult * (isCrit ? 2 : 1);
+    const dmg = outcome === 'miss' ? 0 : this.swingDamage('ranged') * mult * (isCrit ? 2 : 1);
     this._shootArrow(target, () => {
       if (this.dead || target.dead) return;
       if (outcome === 'miss') { this._meleeMiss(target); return; }
@@ -946,11 +980,12 @@ export class Player {
     this.swingAnim = Math.max(0, this.swingAnim - dt);
     const target = g.targetEntity;
     let attacking = this.swingAnim > 0;
-    // Reach comes from the weapon: melee 3y, bow 25y. A melee class never takes
-    // the ranged path — no melee weapon carries the `ranged` flag.
-    const ranged = this.isRanged;
-    const reach = ranged ? RANGED_RANGE : MELEE_RANGE;
-    if (g.autoAttack && target?.hostile && !target.dead && this.pos.distanceTo(target.pos) <= reach && !this.casting) {
+    // Ranger auto-attacks require an equipped ranged profile. Other classes
+    // use mainHand/fists even when a ranged item is carried in the bag/loadout.
+    const attackWeapon = this.autoAttackWeapon();
+    const ranged = !!attackWeapon?.ranged;
+    const reach = ranged ? RANGED_RANGE : attackWeapon ? MELEE_RANGE : 0;
+    if (g.autoAttack && attackWeapon && target?.hostile && !target.dead && this.pos.distanceTo(target.pos) <= reach && !this.casting) {
       // Face the target while auto-attacking (classic melee feel).
       const wantYaw = Math.atan2(target.pos.x - this.pos.x, target.pos.z - this.pos.z);
       let ydiff = wantYaw - this.group.rotation.y;
@@ -958,7 +993,7 @@ export class Player {
       while (ydiff < -Math.PI) ydiff += Math.PI * 2;
       this.group.rotation.y += ydiff * Math.min(1, 14 * dt);
       if (this.attackTimer <= 0) {
-        const speed = this.weapon.stats.speed || 2.0;
+        const speed = attackWeapon.stats.speed || 2.0;
         this.attackTimer = ranged ? Math.max(1, speed - this.ts.rangedHaste) : speed;
         this.swingAnim = 0.4;
         attacking = true;
