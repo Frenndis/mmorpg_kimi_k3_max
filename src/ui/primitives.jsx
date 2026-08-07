@@ -12,10 +12,10 @@ export function Surface({ as: Tag = 'div', variant = 'default', className = '', 
   )
 }
 
-export function WindowHeader({ title, onClose, children }) {
+export function WindowHeader({ title, titleId, onClose, children }) {
   return (
     <header className="panel-header window-header">
-      <span className="panel-title window-title">{title}</span>
+      <span id={titleId} className="panel-title window-title">{title}</span>
       {children}
       {onClose && (
         <IconButton className="panel-close" label={`Close ${title || 'window'}`} onClick={onClose}>
@@ -36,10 +36,10 @@ export function IconButton({ className = '', label, children, ...rest }) {
 
 // React 19: function components accept `ref` as a plain prop, no forwardRef
 // needed. LootWindow uses this to measure the panel for cursor-position clamping.
-export function Panel({ title, onClose, className = '', style, children, ref, variant = 'default', ...rest }) {
+export function Panel({ title, titleId, onClose, className = '', style, children, ref, variant = 'default', ...rest }) {
   return (
     <Surface as="section" ref={ref} variant={variant} className={`panel ${className}`} style={style} {...rest}>
-      {(title || onClose) && <WindowHeader title={title} onClose={onClose} />}
+      {(title || onClose) && <WindowHeader title={title} titleId={titleId} onClose={onClose} />}
       <div className="panel-body">{children}</div>
     </Surface>
   )
@@ -130,7 +130,7 @@ function placeTooltip(rect, size, placement, margin = 8) {
 // Shared fixed tooltip layer. The anchor can be a pointer ({ x, y }), a DOMRect,
 // an HTMLElement, or a ref. It listens in capture phase so scrolled panels do
 // not leave a tooltip behind, and it tries all four sides before clamping.
-export function TooltipLayer({ anchor, placement = 'auto', id, className = '', children }) {
+export function TooltipLayer({ anchor, placement = 'auto', id, className = '', children, ...rest }) {
   const generatedId = useId().replace(/:/g, '')
   const tooltipId = id || `tooltip-${generatedId}`
   const ref = useRef(null)
@@ -163,6 +163,7 @@ export function TooltipLayer({ anchor, placement = 'auto', id, className = '', c
       id={tooltipId}
       role="tooltip"
       className={`tooltip-layer ${className}`}
+      {...rest}
       data-placement={position?.placement || placement}
       style={{
         left: position?.left ?? 8,

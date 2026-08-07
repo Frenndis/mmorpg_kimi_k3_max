@@ -4,9 +4,9 @@
 @import './styles/primitives.css';
 @import './styles/hud.css';
 @import './styles/unit-frames.css';
-@import './styles/quests.css';
 @import './styles/character.css';
 @import './styles/windows.css';
 @import './styles/feedback.css';
 @import './styles/map.css';
 @import './styles/responsive.css';
+@import './styles/quests.css';

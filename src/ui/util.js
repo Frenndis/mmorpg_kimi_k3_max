@@ -91,3 +91,25 @@ export function statLines(item) {
   }
   return lines
 }
+
+// Quest reward comparison lines stay presentation-only. The simulation keeps
+// the item/equipment truth; this helper only gives the player a signed delta
+// with the stat name beside it.
+export function statDeltaLines(candidate, equipped) {
+  if (!candidate) return []
+  const candidateStats = candidate.stats || {}
+  const equippedStats = equipped?.stats || {}
+  const keys = [
+    ['dmg', 'Damage'], ['speed', 'Speed'], ['armor', 'Armor'],
+    ['str', 'Strength'], ['agi', 'Agility'], ['int', 'Intellect'],
+    ['sta', 'Stamina'], ['spi', 'Spirit'],
+  ]
+  return keys
+    .map(([key, label]) => {
+      const value = Number(candidateStats[key] || 0) - Number(equippedStats[key] || 0)
+      if (!value) return null
+      const amount = key === 'speed' ? value.toFixed(1) : String(value)
+      return { key, label, amount: `${value > 0 ? '+' : ''}${amount}`, positive: value > 0 }
+    })
+    .filter(Boolean)
+}
