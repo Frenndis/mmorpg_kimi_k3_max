@@ -23,7 +23,6 @@ const SWEEP_STEP = 0.4;      // gap-closer march increment (charge/blink)
 const SWING_IMPACT = 350;    // ms into the swing animation where the weapon visually connects
 const MELEE_RANGE = 3;       // auto-attack reach with a melee weapon
 const RANGED_RANGE = 25;     // auto-attack reach with a ranged weapon (bow)
-const RANGED_MIN_RANGE = 6;  // inside this a bow cannot be drawn at all (classic)
 const ARROW_SPEED = 42;      // m/s — faster than a spell bolt, still readable in flight
 const RANGE_GRACE = 2;       // slack before an in-progress cast breaks on distance
 const LAND_SQUASH = 0.12;    // seconds of knee-bend after touching down
@@ -957,11 +956,7 @@ export class Player {
       while (ydiff > Math.PI) ydiff -= Math.PI * 2;
       while (ydiff < -Math.PI) ydiff += Math.PI * 2;
       this.group.rotation.y += ydiff * Math.min(1, 14 * dt);
-      // A bow needs room: inside the minimum range there is no shot and no
-      // melee fallback, just the classic complaint.
-      if (ranged && this.pos.distanceTo(target.pos) < RANGED_MIN_RANGE) {
-        g.toastOnce('Too close', 'error');
-      } else if (this.attackTimer <= 0) {
+      if (this.attackTimer <= 0) {
         const speed = this.weapon.stats.speed || 2.0;
         this.attackTimer = ranged ? Math.max(1, speed - this.ts.rangedHaste) : speed;
         this.swingAnim = 0.4;

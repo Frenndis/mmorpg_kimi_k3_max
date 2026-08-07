@@ -150,19 +150,19 @@ export const SPELLS = {
   // path: one attack-table roll at cast, damage on projectile arrival.
   arrowShot: {
     id: 'arrowShot', name: 'Arrow Shot', class: 'ranger', level: 1, icon: '🏹',
-    type: 'instant', cost: 12, cooldown: 0, range: 25, minRange: 6, ranged: true,
+    type: 'instant', cost: 12, cooldown: 0, range: 25, ranged: true,
     desc: 'A snap shot dealing 120% weapon damage.',
     damage: { mult: 1.2, school: 'physical' },
   },
   serpentSting: {
     id: 'serpentSting', name: 'Serpent Sting', class: 'ranger', level: 2, icon: '🐍',
-    type: 'dot', cost: 20, cooldown: 0, range: 25, minRange: 6, ranged: true,
+    type: 'dot', cost: 20, cooldown: 0, range: 25, ranged: true,
     desc: 'Venom courses through the target for 110% weapon damage over 12s.',
     dot: { mult: 1.1, ticks: 4, interval: 3, school: 'shadow' },
   },
   concussiveShot: {
     id: 'concussiveShot', name: 'Concussive Shot', class: 'ranger', level: 4, icon: '💥',
-    type: 'instant', cost: 18, cooldown: 12, range: 25, minRange: 6, ranged: true,
+    type: 'instant', cost: 18, cooldown: 12, range: 25, ranged: true,
     desc: 'A dazing shot dealing 60% weapon damage and stunning the target for 1.5s.',
     damage: { mult: 0.6, school: 'physical' }, stun: 1.5,
   },

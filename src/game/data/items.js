@@ -26,7 +26,7 @@ export const ITEM_TEMPLATES = {
   wornSword: T('wornSword', 'Worn Shortsword', 'weapon', 'common', 1, { dmg: 4, speed: 2.2 }),
   wornStaff: T('wornStaff', 'Worn Staff', 'weapon', 'common', 1, { dmg: 3, speed: 2.6, int: 1 }),
   wornMace: T('wornMace', 'Worn Mace', 'weapon', 'common', 1, { dmg: 3, speed: 2.4, spi: 1 }),
-  // `ranged: true` is what makes an auto-attack fire an arrow (25y, 6y minimum)
+  // `ranged: true` is what makes an auto-attack fire an arrow (25y reach)
   // instead of swinging in melee — see Player#isRanged.
   huntingBow: T('huntingBow', 'Worn Hunting Bow', 'weapon', 'common', 1, { dmg: 5, speed: 2.6, agi: 1 }, { ranged: true }),
   clothVest: T('clothVest', 'Frayed Cloth Vest', 'chest', 'common', 1, { armor: 3 }),

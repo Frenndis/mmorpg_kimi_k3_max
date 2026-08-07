@@ -83,7 +83,7 @@ ever take the ranged path.
 | | Melee auto-attack | Ranged auto-attack |
 |---|---|---|
 | Reach | 3y | 25y |
-| Minimum range | — | 6y (`Too close` toast, **no melee fallback**) |
+| Minimum range | — | — (the bow fires from contact through 25y; **no melee fallback**) |
 | Damage lands | 350ms impact frame of the swing (`_pendingSwing`) | when the arrow arrives (`onHit`) |
 | Attack table | one roll on the impact frame | one roll **at release** — the arrow is already fated when it leaves the string |
 
@@ -91,7 +91,7 @@ The arrow is the existing `SpellFX.fireProjectile` with the neutral `physical`
 school, tracking the target so a moving mob still gets hit.
 
 Arrow Shot, Serpent Sting and Concussive Shot are bow abilities (`ranged: true`):
-they fly as arrows, share the 6y minimum, and resolve on arrival. Concussive
+they fly as arrows from contact through 25y and resolve on arrival. Concussive
 Shot's 1.5s stun applies with its damage — a shot that misses does not stun.
 Serpent Sting is a weapon-scaling DoT that reuses the `shadow` school for its
 venom colour (there is no nature school; school is cosmetic — mob damage math
