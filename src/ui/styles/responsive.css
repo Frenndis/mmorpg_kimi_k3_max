@@ -67,6 +67,18 @@
   .xp-bar { width: min(460px, calc(100vw - 16px)); }
   .chat-box { width: min(360px, calc(100vw - 16px)); }
   .menu-bar { right: 0; bottom: 0; max-width: 100%; overflow-x: auto; }
+  .cs-inner { width: calc(100vw - 16px); padding: var(--space-3); }
+  .cs-panel { padding: var(--space-3); }
+  .cs-classes { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-2); }
+  .cs-title { font-size: clamp(36px, 11vw, 54px); letter-spacing: .14em; }
+  .cs-class-card { padding: var(--space-2); }
+  .cs-class-desc { min-height: 66px; }
+  .menu-label { display: none; }
+  .menu-button { padding: var(--space-1); }
+}
+
+@media (min-width: 651px) and (max-width: 1023px) {
+  .cs-classes { grid-template-columns: repeat(2, minmax(180px, 1fr)); max-width: 640px; }
 }
 
 @media (prefers-reduced-motion: reduce) {

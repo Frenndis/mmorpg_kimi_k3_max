@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import { useStore } from '../state/store.js'
 import { getGame } from '../game/Game.js'
-import { IconTile, Panel, Money, Slot } from './primitives.jsx'
+import { IconTile, Panel, Money, SectionLabel, Slot } from './primitives.jsx'
 import ItemTooltip from './ItemTooltip.jsx'
 import { itemIcon, rarityColor } from './util.js'
 
@@ -15,9 +15,6 @@ export default function VendorWindow() {
   const stock = useMemo(() => (vendor && game ? game.vendorStock() : []), [vendor, game])
   if (!vendor || !player) return null
 
-  const hover = (e, item, hint, price) =>
-    setTip({ item, x: e.clientX, y: e.clientY, hint, price })
-
   return (
     <>
       <Panel
@@ -25,10 +22,10 @@ export default function VendorWindow() {
         className="vendor-window"
         onClose={() => useStore.setState({ vendor: null })}
       >
-        <div className="vendor-money">Your coin: <Money value={player.money} /></div>
+        <div className="vendor-money"><span>Your coin</span><Money value={player.money} /></div>
         <div className="vendor-columns">
           <div className="vendor-buy">
-            <div className="vendor-section-title">Buy</div>
+            <SectionLabel className="vendor-section-title">Buy from {vendor.name}</SectionLabel>
             {stock.map((tpl) => {
               const price = tpl.buyPrice || tpl.sellPrice * 4
               return (
@@ -38,9 +35,9 @@ export default function VendorWindow() {
                   key={tpl.id}
                   className="vendor-row"
                   onClick={() => game?.buyItem(tpl.id)}
-                  onMouseMove={(e) => hover(e, tpl, 'Click to buy', price)}
-                  onMouseLeave={() => setTip(null)}
-                  onFocus={(e) => hover(e, tpl, 'Click to buy', price)}
+                  onPointerEnter={(e) => e.pointerType !== 'touch' && setTip({ item: tpl, anchor: e.currentTarget, hint: 'Click to buy', price })}
+                  onPointerLeave={() => setTip(null)}
+                  onFocus={(e) => setTip({ item: tpl, anchor: e.currentTarget, hint: 'Click to buy', price })}
                   onBlur={() => setTip(null)}
                   aria-describedby={tip?.item === tpl ? 'item-tooltip' : undefined}
                 >
@@ -52,28 +49,23 @@ export default function VendorWindow() {
             })}
           </div>
           <div className="vendor-sell">
-            <div className="vendor-section-title">Sell (click an item)</div>
-            <div className="sell-grid">
+            <SectionLabel className="vendor-section-title">Sell from your bags</SectionLabel>
+            <div className="sell-grid" aria-label="Items to sell">
               {(player.bags || []).map((item, i) => (
                 <Slot
                   as="button"
                   type="button"
                   key={i}
                   className="bag-slot"
-                  style={item ? { borderColor: rarityColor(item) } : undefined}
+                  aria-label={item ? `${item.name}. Click to sell` : `Empty sell slot ${i + 1}`}
                   onClick={() => { if (item) { game?.sellItem(i); setTip(null) } }}
-                  onMouseMove={(e) => item && hover(e, item, 'Click to sell')}
-                  onMouseLeave={() => setTip(null)}
-                  onFocus={(e) => item && hover(e, item, 'Click to sell')}
+                  onPointerEnter={(e) => e.pointerType !== 'touch' && item && setTip({ item, anchor: e.currentTarget, hint: 'Click to sell' })}
+                  onPointerLeave={() => setTip(null)}
+                  onFocus={(e) => item && setTip({ item, anchor: e.currentTarget, hint: 'Click to sell' })}
                   onBlur={() => setTip(null)}
                   aria-describedby={item && tip?.item === item ? 'item-tooltip' : undefined}
                 >
-                  {item && (
-                    <>
-                      <IconTile className="bag-icon">{itemIcon(item)}</IconTile>
-                      {item.count > 1 && <span className="bag-count">{item.count}</span>}
-                    </>
-                  )}
+                  {item && <><IconTile className="bag-icon">{itemIcon(item)}</IconTile>{item.count > 1 && <span className="bag-count">{item.count}</span>}</>}
                 </Slot>
               ))}
             </div>

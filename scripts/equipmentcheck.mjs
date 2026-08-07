@@ -72,9 +72,9 @@ page.on('pageerror', (error) => browserErrors.push(error.message));
 page.on('console', (message) => { if (message.type() === 'error') browserErrors.push(message.text()); });
 
 async function enter(cls, name) {
-  await page.goto(`http://localhost:${vitePort}`, { waitUntil: 'networkidle' });
+  await page.goto(`http://localhost:${vitePort}`, { waitUntil: 'domcontentloaded' });
   await page.evaluate(() => localStorage.clear());
-  await page.reload({ waitUntil: 'networkidle' });
+  await page.reload({ waitUntil: 'domcontentloaded' });
   await page.fill('input', name);
   await page.click(`text=${cls === 'ranger' ? 'Ranger' : 'Warrior'}`);
   await page.click('text=Enter World');

@@ -155,8 +155,8 @@ const finalState = await page.evaluate(() => window.__campaign.snapshot());
 check(mainIds.every((id) => finalState.quests[id]?.status === 'completed'), 'all main quests through Karhold completed');
 
 await page.evaluate(() => window.__game.save());
-const saved = await page.evaluate(() => !!localStorage.getItem('emberfall_save_v3'));
-check(saved, 'version 3 save written');
+const saved = await page.evaluate(() => !!localStorage.getItem('emberfall_save_v4'));
+check(saved, 'current save written');
 await page.reload({ waitUntil: 'networkidle' });
 await page.waitForTimeout(1200);
 const continueCount = await page.locator('text=Continue:').count();
@@ -171,20 +171,20 @@ if (continueCount) {
   check(restored.level >= 15 && mainIds.every((id) => restored.quests[id]?.status === 'completed'), 'campaign state restores after reload', `level ${restored.level}`);
 }
 
-// Simulate a character saved by the previous plateau build. CharacterSelect
+// Simulate a character saved by the previous equipment build. CharacterSelect
 // should migrate it into the current slot without losing campaign progress.
 await page.evaluate(() => {
-  const current = localStorage.getItem('emberfall_save_v3');
-  localStorage.setItem('emberfall_save_v2', current);
-  localStorage.removeItem('emberfall_save_v3');
+  const current = localStorage.getItem('emberfall_save_v4');
+  localStorage.setItem('emberfall_save_v3', current);
+  localStorage.removeItem('emberfall_save_v4');
 });
 await page.reload({ waitUntil: 'networkidle' });
 await page.waitForTimeout(1200);
 const legacyMigration = await page.evaluate(() => ({
-  migrated: !!localStorage.getItem('emberfall_save_v3'),
+  migrated: !!localStorage.getItem('emberfall_save_v4'),
   continueVisible: document.body.textContent.includes('Continue:'),
 }));
-check(legacyMigration.migrated && legacyMigration.continueVisible, 'version 2 save migrates into the expanded plateau slot');
+check(legacyMigration.migrated && legacyMigration.continueVisible, 'version 3 save migrates into the current plateau slot');
 
 console.log(`\nconsole errors: ${consoleErrors.length ? consoleErrors.slice(0, 10).join(' | ') : 'NONE'}`);
 if (consoleErrors.length) failures.push(`${consoleErrors.length} browser console error(s)`);

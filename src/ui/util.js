@@ -73,6 +73,22 @@ export function slotName(slot) {
   return SLOT_NAMES[slot] || null
 }
 
+// Equipment is canonical in Player, but presentation may receive an older
+// item instance while a save is being migrated. Keep comparisons and labels
+// on the same canonical vocabulary without changing the simulation payload.
+export function normalizeEquipmentSlot(slot, item = null) {
+  if (slot === 'weapon') return item?.ranged || item?.slot === 'ranged' ? 'ranged' : 'mainHand'
+  if (slot === 'offhand') return 'offHand'
+  if (slot === 'trinket') return 'trinket1'
+  return slot
+}
+
+export function equippedForItem(player, item) {
+  if (!player || !item) return null
+  const slot = normalizeEquipmentSlot(item.slot, item)
+  return player.equipment?.[slot] || null
+}
+
 // Tooltip stat lines for an item instance/template.
 export function statLines(item) {
   const lines = []

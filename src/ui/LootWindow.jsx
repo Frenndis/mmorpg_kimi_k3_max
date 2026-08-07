@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, useState } from 'react'
 import { useStore } from '../state/store.js'
 import { getGame } from '../game/Game.js'
-import { Panel, GameButton } from './primitives.jsx'
+import { Panel, GameButton, SectionLabel } from './primitives.jsx'
 import { itemIcon, rarityColor } from './util.js'
 
 const VIEWPORT_MARGIN = 8
@@ -40,8 +40,9 @@ export default function LootWindow() {
       style={hasCursor && pos ? { left: pos.left, top: pos.top } : undefined}
       onClose={() => useStore.setState({ loot: null })}
     >
+      <SectionLabel className="loot-section-label">Recovered items</SectionLabel>
       {loot.items.map((item, i) => (
-        <button type="button" key={`${item.uid}-${i}`} className="loot-row" onClick={() => game?.takeLoot(i)}>
+        <button type="button" key={`${item.uid}-${i}`} className="loot-row" aria-label={`Loot ${item.name}${item.count > 1 ? `, ${item.count} items` : ''}`} onClick={() => game?.takeLoot(i)}>
           <span className="loot-icon">{itemIcon(item)}</span>
           <span className="loot-name" style={{ color: rarityColor(item) }}>
             {item.name}

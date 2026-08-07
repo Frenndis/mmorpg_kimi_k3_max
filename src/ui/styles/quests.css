@@ -58,6 +58,7 @@
   font-family: inherit;
 }
 .dialog-offer:hover { border-color: var(--color-amber-400); background: color-mix(in srgb, var(--color-amber-400) 10%, transparent); }
+.dialog-offer:focus-visible { outline: var(--focus-outline); outline-offset: 2px; }
 .dialog-offer.locked { color: var(--color-steel-400); }
 .dialog-offer.locked:hover { border-color: var(--color-steel-400); background: color-mix(in srgb, var(--color-steel-400) 10%, transparent); }
 .offer-mark { color: var(--color-amber-300); font-weight: bold; font-size: var(--font-size-lg); text-align: center; }
@@ -108,6 +109,7 @@
   box-shadow: inset 0 0 10px rgba(0,0,0,.24);
 }
 .quest-reward-card:hover { border-color: var(--reward-color, var(--color-amber-400)); }
+.quest-reward-card:focus-within { border-color: var(--color-cyan-400); }
 .quest-reward-card.selected { border: 2px solid var(--color-amber-300); box-shadow: var(--shadow-selected); }
 .quest-reward-card:focus-visible { outline: 2px solid var(--color-cyan-400); outline-offset: 2px; }
 .quest-reward-main { display: flex; align-items: flex-start; gap: var(--space-2); min-width: 0; }
@@ -143,6 +145,8 @@
 }
 .reward-info-button:hover,
 .reward-select-button:hover { color: var(--color-cyan-300); border-color: var(--color-cyan-400); }
+.reward-info-button:focus-visible,
+.reward-select-button:focus-visible { outline: var(--focus-outline); outline-offset: 2px; }
 .reward-select-button { color: var(--color-amber-300); border-color: var(--color-amber-400); }
 .reward-select-button[aria-pressed='true'] { background: color-mix(in srgb, var(--color-amber-400) 18%, var(--color-metal-800)); }
 .reward-inline-inspection { padding: var(--space-2); background: color-mix(in srgb, var(--color-metal-800) 72%, transparent); border-left: 2px solid var(--color-cyan-400); }
@@ -214,7 +218,7 @@
 .qt-dim { color: var(--color-steel-300); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .quest-tracker-more { color: var(--color-steel-400); font-size: var(--font-size-xs); font-style: italic; }
 
-.tooltip-layer.item-tooltip { width: 260px; max-height: min(360px, calc(100vh - 16px)); overflow: auto; padding: var(--space-3); color: var(--color-parchment-100); background: color-mix(in srgb, var(--color-charcoal-900) 98%, transparent); border: 1px solid var(--color-metal-700); border-radius: var(--radius-md); box-shadow: var(--shadow-panel); font-size: var(--font-size-sm); }
+.tooltip-layer.item-tooltip { width: min(260px, calc(100vw - 16px)); max-height: min(360px, calc(100vh - 16px)); overflow-x: hidden; overflow-y: auto; overflow-wrap: anywhere; padding: var(--space-3); color: var(--color-parchment-100); background: color-mix(in srgb, var(--color-charcoal-900) 98%, transparent); border: 1px solid var(--color-metal-700); border-radius: var(--radius-md); box-shadow: var(--shadow-panel); font-size: var(--font-size-sm); }
 .tt-name { margin-bottom: 2px; font-size: var(--font-size-lg); }
 .tt-sub { margin-bottom: var(--space-2); color: var(--color-steel-300); font-size: var(--font-size-xs); }
 .tt-context { margin-bottom: var(--space-2); color: var(--color-cyan-300); font-size: var(--font-size-xs); }

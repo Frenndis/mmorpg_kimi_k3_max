@@ -68,6 +68,27 @@ export default function DialogWindow() {
     useStore.setState({ dialog: null })
   }
 
+  const keepFocusInSurface = (event) => {
+    if (event.key === 'Escape') {
+      event.preventDefault()
+      event.stopPropagation()
+      close()
+      return
+    }
+    if (event.key !== 'Tab') return
+    const focusable = [...panelRef.current.querySelectorAll('button:not(:disabled), [tabindex]:not([tabindex="-1"]), input:not(:disabled)')]
+    if (!focusable.length) return
+    const first = focusable[0]
+    const last = focusable[focusable.length - 1]
+    if (event.shiftKey && document.activeElement === first) {
+      event.preventDefault()
+      last.focus()
+    } else if (!event.shiftKey && document.activeElement === last) {
+      event.preventDefault()
+      first.focus()
+    }
+  }
+
   const liveOffer = detail ? (dialog.offers || []).find((offer) => offer.qid === detail.qid) : null
   const livePhase = liveOffer?.phase || detail?.phase
 
@@ -131,6 +152,7 @@ export default function DialogWindow() {
                 item={ITEM_TEMPLATES[itemId]}
                 player={player}
                 fixed
+                tooltipBoundary={panelRef}
               />
             ))}
           </div>
@@ -153,6 +175,7 @@ export default function DialogWindow() {
                   rewardIndex={index}
                   rewardCount={chooseOne.length}
                   fixed={!selectable}
+                  tooltipBoundary={panelRef}
                 />
               ))}
             </div>
@@ -200,6 +223,7 @@ export default function DialogWindow() {
       role="dialog"
       aria-labelledby={titleId}
       aria-describedby={`${titleId}-context`}
+      onKeyDown={keepFocusInSurface}
       onClose={close}
     >
       <div className="dialog-context" id={`${titleId}-context`}>

@@ -69,7 +69,7 @@ function expect(locator) {
 }
 
 async function createCharacter(page, name) {
-  await page.goto(URL, { waitUntil: 'networkidle' })
+  await page.goto(URL, { waitUntil: 'domcontentloaded' })
   await page.fill('input', name)
   await page.getByText('Mage', { exact: true }).click()
   await page.getByText('Enter World', { exact: true }).click()

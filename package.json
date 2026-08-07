@@ -10,6 +10,7 @@
     "lint": "oxlint",
     "petcheck": "node scripts/petcheck.mjs",
     "unitframecheck": "node scripts/unitframecheck.mjs",
+    "ui-consistency": "node scripts/ui-consistency.mjs",
     "preview": "vite preview"
   },
   "dependencies": {

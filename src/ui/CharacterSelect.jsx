@@ -33,11 +33,16 @@ export default function CharacterSelect({ onEnter }) {
   }
 
   return (
-    <div className="char-select">
+    <main className="char-select" aria-labelledby="character-select-title">
       <div className="cs-inner">
-        <h1 className="cs-title">EMBERFALL</h1>
+        <header className="cs-header">
+          <div className="cs-kicker">DAWNREACH FIELD REGISTRY</div>
+          <h1 className="cs-title" id="character-select-title">EMBERFALL</h1>
+          <div className="cs-header-rule" aria-hidden="true" />
+        </header>
         <div className="cs-tagline">A Classic Realm</div>
 
+        <section className="cs-panel" aria-label="Create character">
         <div className="cs-name-row">
           <label className="cs-label" htmlFor="cs-name">Character Name</label>
           <input
@@ -52,12 +57,14 @@ export default function CharacterSelect({ onEnter }) {
           />
         </div>
 
-        <div className="cs-classes">
+        <div className="cs-classes" role="radiogroup" aria-label="Choose a class">
           {Object.values(CLASSES).map((c) => (
             <button
               type="button"
               key={c.id}
               className={`cs-class-card ${cls === c.id ? 'selected' : ''}`}
+              role="radio"
+              aria-checked={cls === c.id}
               style={{ '--class-color': c.color }}
               onClick={() => setCls(c.id)}
             >
@@ -76,6 +83,7 @@ export default function CharacterSelect({ onEnter }) {
             </button>
           ))}
         </div>
+        </section>
 
         <GameButton className="cs-enter" disabled={!canEnter} onClick={() => enter(false)}>
           {entering ? 'Entering...' : 'Enter World'}
@@ -94,6 +102,6 @@ export default function CharacterSelect({ onEnter }) {
           Progress saves automatically to this browser. Connects to the realm automatically if the server is running (npm run server).
         </div>
       </div>
-    </div>
+    </main>
   )
 }

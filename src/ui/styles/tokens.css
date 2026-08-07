@@ -18,6 +18,14 @@
   --color-steel-300: #aab4b6;
   --color-steel-400: #7f8b91;
 
+  --surface-panel: color-mix(in srgb, var(--color-charcoal-900) 94%, transparent);
+  --surface-instrument: color-mix(in srgb, var(--color-charcoal-950) 82%, transparent);
+  --border-subtle: color-mix(in srgb, var(--color-metal-700) 72%, transparent);
+  --text-primary: var(--color-parchment-100);
+  --text-secondary: var(--color-parchment-200);
+  --text-muted: var(--color-steel-300);
+  --text-disabled: var(--color-steel-400);
+
   --space-1: 4px;
   --space-2: 8px;
   --space-3: 12px;
@@ -25,6 +33,7 @@
   --space-5: 20px;
   --space-6: 24px;
   --space-8: 32px;
+  --control-size: 44px;
 
   --font-ui: Georgia, 'Times New Roman', Times, serif;
   --font-size-xs: 10px;
@@ -42,6 +51,7 @@
   --shadow-panel: inset 0 0 12px rgba(0, 0, 0, 0.6), 0 8px 24px rgba(0, 0, 0, 0.48);
   --shadow-focus: 0 0 0 2px var(--color-charcoal-950), 0 0 0 4px var(--color-cyan-400);
   --shadow-selected: 0 0 0 2px var(--color-charcoal-950), 0 0 0 4px var(--color-amber-400);
+  --focus-outline: 2px solid var(--color-cyan-400);
   --motion-fast: 120ms ease;
   --motion-standard: 180ms ease;
   --motion-slow: 300ms ease;

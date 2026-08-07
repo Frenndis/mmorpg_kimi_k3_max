@@ -3,26 +3,26 @@
 /* ---------- bottom center: xp / action bar / cast bar ---------- */
 .hud-bottom-center {
   position: absolute;
-  bottom: 12px;
+  bottom: var(--space-3);
   left: 50%;
   transform: translateX(-50%);
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-2);
 }
-.xp-bar { width: 460px; }
+.xp-bar { width: min(460px, calc(100vw - 2 * var(--space-4))); }
 .xp-bar .bar { height: 8px; }
 .xp-bar .bar-text { font-size: 8px; opacity: 0.85; }
 
-.action-bar { display: flex; gap: 4px; align-items: center; }
+.action-bar { display: flex; gap: var(--space-1); align-items: center; }
 .action-slot {
   position: relative;
   width: 44px;
   height: 44px;
-  background: #0d0f14ee;
-  border: 1px solid #8a6d3b;
-  border-radius: 4px;
+  background: var(--surface-instrument);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
   cursor: pointer;
   display: flex;
   align-items: center;
@@ -30,8 +30,8 @@
   box-shadow: inset 0 0 8px rgba(0, 0, 0, 0.6);
   padding: 0;
 }
-.action-slot:hover { border-color: #c8aa64; }
-.action-slot.empty { border-color: #8a6d3b55; cursor: default; background: #0d0f1488; }
+.action-slot:hover { border-color: var(--color-cyan-400); }
+.action-slot.empty { border-color: color-mix(in srgb, var(--color-metal-700) 50%, transparent); cursor: default; background: color-mix(in srgb, var(--color-charcoal-900) 55%, transparent); }
 .action-slot.unknown .slot-icon { filter: grayscale(1) brightness(0.5); }
 .action-slot.no-resource .slot-icon { filter: sepia(1) hue-rotate(180deg) saturate(3) brightness(0.8); }
 .action-slot.gcd .slot-icon { opacity: 0.55; }
@@ -41,8 +41,8 @@
   top: 1px;
   right: 3px;
   font-size: 9px;
-  color: #c8aa64;
-  text-shadow: 0 1px 2px #000;
+  color: var(--color-amber-300);
+  text-shadow: 0 1px 2px var(--color-charcoal-950);
   pointer-events: none;
 }
 .cd-overlay {
@@ -55,75 +55,77 @@
   pointer-events: none;
 }
 .cd-text {
-  color: #fff;
+  color: var(--text-primary);
   font-size: 15px;
-  text-shadow: 0 1px 3px #000;
+  text-shadow: 0 1px 3px var(--color-charcoal-950);
 }
 .autoattack-flag {
   margin-left: 8px;
   width: 22px;
   height: 22px;
-  border: 1px solid #8a6d3b66;
+  border: 1px solid var(--border-subtle);
   border-radius: 3px;
-  color: #8a6d3b;
+  color: var(--color-steel-400);
   font-size: 11px;
   display: flex;
   align-items: center;
   justify-content: center;
 }
 .autoattack-flag.on {
-  color: #ffd100;
-  border-color: #c8aa64;
-  box-shadow: 0 0 8px rgba(255, 209, 0, 0.4);
+  color: var(--color-amber-300);
+  border-color: var(--color-amber-400);
+  box-shadow: 0 0 8px color-mix(in srgb, var(--color-amber-400) 40%, transparent);
 }
 
 .cast-bar {
   display: flex;
   align-items: center;
   gap: 8px;
-  background: #0d0f14cc;
-  border: 1px solid #8a6d3b;
-  border-radius: 4px;
+  background: var(--surface-instrument);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
   padding: 5px 10px;
   width: 320px;
 }
 .cast-icon { font-size: 20px; }
 .cast-body { flex: 1; display: flex; flex-direction: column; gap: 3px; }
-.cast-name { font-size: 12px; color: #e8c46a; }
+.cast-name { font-size: 12px; color: var(--color-amber-300); }
 
 /* ---------- chat ---------- */
 .chat-box {
   position: absolute;
-  left: 14px;
-  bottom: 14px;
+  left: var(--space-4);
+  bottom: var(--space-4);
   width: 360px;
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: var(--space-1);
 }
 .chat-list {
   max-height: 180px;
   overflow-y: auto;
-  background: #0d0f1488;
-  border: 1px solid #8a6d3b44;
-  border-radius: 4px;
-  padding: 6px 8px;
+  background: color-mix(in srgb, var(--color-charcoal-950) 64%, transparent);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  padding: var(--space-2);
   font-size: 12px;
   line-height: 1.45;
   scrollbar-width: thin;
 }
-.chat-line { text-shadow: 0 1px 2px #000; word-wrap: break-word; }
-.chat-say { color: #fff; }
-.chat-sys { color: #ffd100; }
-.chat-quest { color: #e8a33d; }
-.chat-loot { color: #6fdc73; }
-.chat-loot .chat-from { color: #e08fd0; }
-.chat-from { color: #9ecbff; }
+.chat-line { text-shadow: 0 1px 2px var(--color-charcoal-950); word-wrap: break-word; }
+.chat-say { color: var(--text-primary); }
+.chat-sys { color: var(--color-amber-300); }
+.chat-quest { color: var(--color-amber-400); }
+.chat-loot { color: var(--color-recovery-300); }
+.chat-loot .chat-from { color: var(--color-cyan-300); }
+.chat-from { color: var(--color-cyan-300); }
+.chat-header { display: flex; align-items: center; justify-content: space-between; padding: 0 var(--space-1); color: var(--text-muted); }
+.chat-header .keycap { opacity: .8; }
 .chat-input {
-  background: #0d0f14ee;
-  border: 1px solid #8a6d3b;
-  border-radius: 4px;
-  color: #fff;
+  background: var(--surface-panel);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  color: var(--text-primary);
   font-family: inherit;
   font-size: 13px;
   padding: 6px 10px;
@@ -133,34 +135,41 @@
 /* ---------- menu bar ---------- */
 .menu-bar {
   position: absolute;
-  right: 14px;
-  bottom: 14px;
+  right: var(--space-4);
+  bottom: var(--space-4);
   display: flex;
-  gap: 6px;
+  gap: var(--space-1);
   align-items: center;
 }
 .menu-button {
-  background: #0d0f14ee;
-  border: 1px solid #8a6d3b;
-  border-radius: 4px;
-  color: #e8dcc0;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  background: var(--surface-instrument);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  color: var(--text-primary);
   font-family: inherit;
   font-size: 12px;
-  padding: 6px 10px;
+  min-width: var(--control-size);
+  min-height: var(--control-size);
+  padding: var(--space-1) var(--space-2);
   cursor: pointer;
 }
-.menu-button:hover, .menu-button.active {
-  border-color: #c8aa64;
-  color: #ffd100;
-}
+.menu-button:hover, .menu-button.active { border-color: var(--color-amber-400); color: var(--color-amber-300); }
+.menu-icon { width: 16px; height: 16px; flex: 0 0 auto; }
+.menu-label { font-size: var(--font-size-sm); }
+.menu-key { min-width: 16px; min-height: 16px; padding: 0 2px; color: var(--text-muted); border-color: var(--border-subtle); }
+.menu-button.active .menu-key { color: var(--color-amber-300); border-color: var(--color-amber-400); }
+.realm-status { display: inline-flex; align-items: center; gap: var(--space-1); min-height: var(--control-size); color: var(--text-muted); font-size: var(--font-size-xs); }
 .realm-dot {
   width: 9px;
   height: 9px;
   border-radius: 50%;
   display: inline-block;
 }
-.realm-dot.online { background: #4caf50; box-shadow: 0 0 6px #4caf50; }
-.realm-dot.offline { background: #c0392b; box-shadow: 0 0 6px #c0392b; }
+.realm-dot.online { background: var(--color-recovery-400); box-shadow: 0 0 6px var(--color-recovery-400); }
+.realm-dot.offline { background: var(--color-danger-400); box-shadow: 0 0 6px var(--color-danger-400); }
 
 /* Quest tracker (right side of HUD) */
 .quest-tracker {
@@ -168,14 +177,14 @@
   pointer-events: none; z-index: 10; text-align: left;
 }
 .quest-tracker-title {
-  color: #c8aa64; font-size: 13px; letter-spacing: 1px; text-transform: uppercase;
-  border-bottom: 1px solid #8a6d3b66; margin-bottom: 6px; padding-bottom: 3px;
+  color: var(--color-amber-400); font-size: var(--font-size-sm); letter-spacing: .1em; text-transform: uppercase;
+  border-bottom: 1px solid var(--border-subtle); margin-bottom: var(--space-2); padding-bottom: var(--space-1);
 }
-.quest-tracker-quest { margin-bottom: 10px; }
-.quest-tracker-name { color: #ffd100; font-size: 14px; margin-bottom: 2px; }
-.quest-tracker-obj { color: #e8e4da; font-size: 12.5px; margin-left: 8px; }
-.quest-tracker-obj.done { color: #5dff6e; }
-.quest-tracker-obj .qt-dim { color: #9a958a; }
+.quest-tracker-quest { margin-bottom: var(--space-3); }
+.quest-tracker-name { color: var(--color-amber-300); font-size: var(--font-size-md); margin-bottom: 2px; }
+.quest-tracker-obj { color: var(--text-primary); font-size: var(--font-size-sm); margin-left: var(--space-2); }
+.quest-tracker-obj.done { color: var(--color-recovery-300); }
+.quest-tracker-obj .qt-dim { color: var(--text-muted); }
 
 .hud-bottom-center { max-width: calc(100% - var(--space-4)); z-index: 1; }
 .action-slot {

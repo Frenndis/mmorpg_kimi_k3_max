@@ -1,7 +1,7 @@
 // Tiny "headless UI" primitives reused by all windows for a consistent look.
 import { createPortal } from 'react-dom'
 import { useId, useLayoutEffect, useRef, useState } from 'react'
-import { moneyParts } from './util.js'
+import { itemIcon, moneyParts, rarityColor } from './util.js'
 import { CloseIcon } from './icons.jsx'
 
 export function Surface({ as: Tag = 'div', variant = 'default', className = '', children, ...rest }) {
@@ -73,6 +73,24 @@ export function StatusBadge({ tone = 'neutral', children, className = '' }) {
 
 export function Slot({ as: Tag = 'button', className = '', children, ...rest }) {
   return <Tag className={`slot ${className}`} {...rest}>{children}</Tag>
+}
+
+export function ItemSlot({ item, count, emptyLabel, className = '', children, style, ...rest }) {
+  const slotStyle = item ? { borderColor: rarityColor(item), ...style } : style
+  return (
+    <Slot className={`item-slot ${className}`} style={slotStyle} {...rest}>
+      {item ? (
+        <>
+          <IconTile className="item-slot-icon">{children || itemIcon(item)}</IconTile>
+          {(count ?? item.count) > 1 && <span className="item-slot-count">{count ?? item.count}</span>}
+        </>
+      ) : emptyLabel ? <span className="item-slot-empty">{emptyLabel}</span> : children}
+    </Slot>
+  )
+}
+
+export function SectionLabel({ as: Tag = 'div', children, className = '', ...rest }) {
+  return <Tag className={`section-label ${className}`} {...rest}>{children}</Tag>
 }
 
 export function Keycap({ children, className = '' }) {
@@ -168,9 +186,14 @@ function anchorRect(anchor) {
   return null
 }
 
-function placeTooltip(rect, size, placement, margin = 8) {
+function placeTooltip(rect, size, placement, margin = 8, boundary = null) {
   const viewportWidth = window.visualViewport?.width || window.innerWidth
   const viewportHeight = window.visualViewport?.height || window.innerHeight
+  const bounds = anchorRect(boundary)
+  const minLeft = bounds ? Math.max(margin, bounds.left + margin) : margin
+  const minTop = bounds ? Math.max(margin, bounds.top + margin) : margin
+  const maxLeft = bounds ? Math.min(viewportWidth - size.width - margin, bounds.right - size.width - margin) : viewportWidth - size.width - margin
+  const maxTop = bounds ? Math.min(viewportHeight - size.height - margin, bounds.bottom - size.height - margin) : viewportHeight - size.height - margin
   const candidates = placement === 'auto'
     ? ['top', 'right', 'bottom', 'left']
     : [placement, 'top', 'right', 'bottom', 'left']
@@ -182,13 +205,13 @@ function placeTooltip(rect, size, placement, margin = 8) {
     return { left: rect.left + (rect.width - size.width) / 2, top: rect.top - size.height - gap }
   }
   const fits = ({ left, top }) => (
-    left >= margin && top >= margin && left + size.width <= viewportWidth - margin && top + size.height <= viewportHeight - margin
+    left >= minLeft && top >= minTop && left + size.width <= maxLeft + size.width && top + size.height <= maxTop + size.height
   )
   const preferred = candidates.find((side) => fits(point(side))) || candidates[0]
   const raw = point(preferred)
   return {
-    left: Math.round(Math.max(margin, Math.min(raw.left, viewportWidth - size.width - margin))),
-    top: Math.round(Math.max(margin, Math.min(raw.top, viewportHeight - size.height - margin))),
+    left: Math.round(Math.max(minLeft, Math.min(raw.left, Math.max(minLeft, maxLeft)))),
+    top: Math.round(Math.max(minTop, Math.min(raw.top, Math.max(minTop, maxTop)))),
     placement: preferred,
   }
 }
@@ -196,7 +219,7 @@ function placeTooltip(rect, size, placement, margin = 8) {
 // Shared fixed tooltip layer. The anchor can be a pointer ({ x, y }), a DOMRect,
 // an HTMLElement, or a ref. It listens in capture phase so scrolled panels do
 // not leave a tooltip behind, and it tries all four sides before clamping.
-export function TooltipLayer({ anchor, placement = 'auto', id, className = '', children, ...rest }) {
+export function TooltipLayer({ anchor, boundary, placement = 'auto', id, className = '', children, ...rest }) {
   const generatedId = useId().replace(/:/g, '')
   const tooltipId = id || `tooltip-${generatedId}`
   const ref = useRef(null)
@@ -208,7 +231,7 @@ export function TooltipLayer({ anchor, placement = 'auto', id, className = '', c
       const rect = anchorRect(anchor)
       const el = ref.current
       if (!rect || !el) return
-      const next = placeTooltip(rect, { width: el.offsetWidth, height: el.offsetHeight }, placement)
+      const next = placeTooltip(rect, { width: el.offsetWidth, height: el.offsetHeight }, placement, 8, boundary)
       setPosition(next)
     }
     update()
@@ -220,7 +243,7 @@ export function TooltipLayer({ anchor, placement = 'auto', id, className = '', c
       window.removeEventListener('scroll', update, true)
       window.visualViewport?.removeEventListener('resize', update)
     }
-  }, [anchor, placement])
+  }, [anchor, boundary, placement])
 
   if (typeof document === 'undefined') return null
   return createPortal(

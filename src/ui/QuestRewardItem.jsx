@@ -1,16 +1,17 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import ItemTooltip from './ItemTooltip.jsx'
-import { itemIcon, rarityColor, slotName, statDeltaLines, statLines } from './util.js'
+import { equippedForItem, itemIcon, normalizeEquipmentSlot, rarityColor, slotName, statDeltaLines, statLines } from './util.js'
 
 function RewardFacts({ item, equipped, inline = false }) {
   const lines = statLines(item)
   const deltaLines = statDeltaLines(item, equipped)
+  const displaySlot = item ? slotName(normalizeEquipmentSlot(item.slot, item)) : null
   return (
     <div className={inline ? 'reward-inline-facts' : 'reward-card-facts'}>
       {inline && <div className="reward-inline-heading">{item.name}</div>}
-      {inline && <div className="reward-inline-sub">{slotName(item.slot) || 'Non-equipment'} · inspect before selecting</div>}
+      {inline && <div className="reward-inline-sub">{displaySlot || 'Non-equipment'} · inspect before selecting</div>}
       {lines.map((line) => <div key={line} className="reward-fact-line">{line}</div>)}
-      <div className="reward-comparison-label">Compared with {slotName(item.slot) || 'this slot'}</div>
+      <div className="reward-comparison-label">Compared with {displaySlot || 'this slot'}</div>
       <div className="reward-equipped">{equipped ? `Equipped: ${equipped.name}` : 'Empty slot'}</div>
       {deltaLines.length > 0 ? deltaLines.map((line) => (
         <div key={line.key} className={`reward-delta ${line.positive ? 'positive' : 'negative'}`}>
@@ -32,13 +33,15 @@ export default function QuestRewardItem({
   rewardIndex = 0,
   rewardCount = 1,
   fixed = false,
+  tooltipBoundary,
 }) {
   const cardRef = useRef(null)
   const generatedId = useId().replace(/:/g, '')
   const [inspecting, setInspecting] = useState(false)
   const [pinned, setPinned] = useState(false)
   const tooltipId = `quest-reward-tooltip-${generatedId}`
-  const equipped = player?.equipment?.[item?.slot] || null
+  const equipped = equippedForItem(player, item)
+  const displaySlot = item ? slotName(normalizeEquipmentSlot(item.slot, item)) : null
   useEffect(() => {
     const closeOtherPreview = (event) => {
       if (event.detail !== generatedId) {
@@ -75,7 +78,7 @@ export default function QuestRewardItem({
       style={{ '--reward-color': rarityColor(item) }}
       role={selectable ? 'radio' : 'group'}
       aria-checked={selectable ? selected : undefined}
-      aria-label={`${item.name}, ${slotName(item.slot) || 'non-equipment'}${selectable ? (selected ? ', selected' : ', not selected') : ''}`}
+      aria-label={`${item.name}, ${displaySlot || 'non-equipment'}${selectable ? (selected ? ', selected' : ', not selected') : ''}`}
       aria-describedby={inspecting ? (pinned ? `${tooltipId}-inline` : tooltipId) : undefined}
       tabIndex={0}
       data-reward-option={selectable ? rewardGroup : undefined}
@@ -104,7 +107,7 @@ export default function QuestRewardItem({
         <span className="quest-reward-copy">
           <strong style={{ color: rarityColor(item) }}>{item.name}</strong>
           <span className="quest-reward-meta">
-            {slotName(item.slot) || 'Non-equipment'} · ilvl {item.ilvl}
+            {displaySlot || 'Non-equipment'} · ilvl {item.ilvl}
           </span>
           <span className="quest-reward-summary">{statLines(item).join(' · ') || 'No combat stats'}</span>
         </span>
@@ -150,8 +153,9 @@ export default function QuestRewardItem({
         <ItemTooltip
           item={item}
           anchor={cardRef}
+          boundary={tooltipBoundary}
           id={tooltipId}
-          questReward={{ equipped, fixed: !selectable }}
+          questReward={{ equipped, fixed: !selectable, player }}
         />
       )}
       <span className="sr-only">{selectable ? 'Enter or Space selects this reward. Arrow keys move between options.' : 'Quest reward. Press Info to inspect.'}</span>

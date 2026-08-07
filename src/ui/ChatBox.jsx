@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useStore } from '../state/store.js'
 import { getGame } from '../game/Game.js'
+import { Keycap, SectionLabel } from './primitives.jsx'
 
 export default function ChatBox() {
   const chat = useStore((s) => s.chat)
@@ -39,7 +40,8 @@ export default function ChatBox() {
   }
 
   return (
-    <div className="chat-box">
+    <div className="chat-box" aria-label="Realm chat">
+      <div className="chat-header"><SectionLabel>Realm channel</SectionLabel><Keycap>Enter</Keycap></div>
       <div className="chat-list" ref={listRef}>
         {chat.map((m) => (
           <div key={m.id} className={`chat-line chat-${m.channel || 'sys'}`}>
@@ -52,6 +54,7 @@ export default function ChatBox() {
         <input
           ref={inputRef}
           className="chat-input"
+          aria-label="Chat message"
           value={text}
           maxLength={120}
           onChange={(e) => setText(e.target.value)}

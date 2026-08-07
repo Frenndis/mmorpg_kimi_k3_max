@@ -6,8 +6,9 @@
   position: fixed;
   inset: 0;
   overflow: hidden;
-  background: #06070a;
-  font-family: Georgia, 'Times New Roman', Times, serif;
+  background: var(--color-charcoal-950);
+  color: var(--text-primary);
+  font-family: var(--font-ui);
 }
 
 #game-canvas {
@@ -80,7 +81,7 @@
 
 :where(button, input, [tabindex]) { font-family: var(--font-ui); }
 :where(button, input, [role='button']):focus-visible {
-  outline: 2px solid var(--color-cyan-400);
+  outline: var(--focus-outline);
   outline-offset: 2px;
 }
-:where(button, input, [role='button']):disabled { outline: none; }
+:where(button, input, [role='button']):disabled { cursor: not-allowed; }

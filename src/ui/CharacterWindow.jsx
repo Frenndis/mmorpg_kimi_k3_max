@@ -55,9 +55,9 @@ export default function CharacterWindow() {
           game.syncStore(true)
           setTip(null)
         }}
-        onMouseMove={(e) => item && setTip({ item, x: e.clientX, y: e.clientY, hint: 'Click to unequip' })}
-        onMouseLeave={() => setTip(null)}
-        onFocus={(e) => item && setTip({ item, x: e.currentTarget.getBoundingClientRect().right, y: e.currentTarget.getBoundingClientRect().bottom, hint: 'Click to unequip' })}
+        onPointerEnter={(e) => e.pointerType !== 'touch' && item && setTip({ item, anchor: e.currentTarget, hint: 'Click to unequip' })}
+        onPointerLeave={() => setTip(null)}
+        onFocus={(e) => item && setTip({ item, anchor: e.currentTarget, hint: 'Click to unequip' })}
         onBlur={() => setTip(null)}
         aria-describedby={item && tip?.item === item ? 'item-tooltip' : undefined}
       >

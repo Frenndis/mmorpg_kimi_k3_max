@@ -43,7 +43,7 @@ function SpellTooltip({ spell, player, game, anchor }) {
   if (spell.buff) lines.push(`-${Math.round((1 - spell.buff.mult) * 100)}% damage taken for ${spell.buff.duration}s`)
 
   return (
-    <TooltipLayer anchor={anchor} placement="top" className="spell-tooltip">
+    <TooltipLayer anchor={anchor} placement="top" id="spell-tooltip" className="spell-tooltip">
       <div className="spell-tt-head">
         <span className="spell-tt-icon">{spell.icon}</span>
         <span className="spell-tt-name">{spell.name}</span>
@@ -114,6 +114,10 @@ export default function ActionBar() {
             className={cls}
             onMouseEnter={(e) => spell && known && setTip({ spell, anchor: e.currentTarget })}
             onMouseLeave={() => setTip(null)}
+            onFocus={(e) => spell && known && setTip({ spell, anchor: e.currentTarget })}
+            onBlur={() => setTip(null)}
+            aria-label={spell ? `${spell.name}, key ${KEYBINDS[i]}${noResource ? ', insufficient resource' : ''}` : `Empty action slot ${KEYBINDS[i]}`}
+            aria-describedby={tip?.spell === spell ? 'spell-tooltip' : undefined}
             onClick={() => {
               if (spellId && known) game?.castSlot(i)
             }}
@@ -123,7 +127,7 @@ export default function ActionBar() {
             {onCd && (
               <span
                 className="cd-overlay"
-                style={{ background: `conic-gradient(rgba(0,0,0,0.78) ${cdPct}%, transparent ${cdPct}%)` }}
+                style={{ background: `conic-gradient(color-mix(in srgb, var(--color-charcoal-950) 78%, transparent) ${cdPct}%, transparent ${cdPct}%)` }}
               >
                 <span className="cd-text">{cdSecs}</span>
               </span>
@@ -131,14 +135,14 @@ export default function ActionBar() {
             {showGcd && (
               <span
                 className="gcd-overlay"
-                style={{ background: `conic-gradient(rgba(10,10,18,0.75) ${gcdPct}%, transparent ${gcdPct}%)` }}
+                style={{ background: `conic-gradient(color-mix(in srgb, var(--color-charcoal-950) 75%, transparent) ${gcdPct}%, transparent ${gcdPct}%)` }}
               />
             )}
             {tip?.spell === spell && <SpellTooltip spell={spell} player={player} game={game} anchor={tip.anchor} />}
           </Slot>
         )
       })}
-      <div className={`autoattack-flag ${game?.autoAttack ? 'on' : ''}`} title="Auto-attack (F)">
+      <div className={`autoattack-flag ${game?.autoAttack ? 'on' : ''}`} title="Auto-attack (F)" role="status" aria-label={`Auto-attack ${game?.autoAttack ? 'active' : 'inactive'}`}>
         F
       </div>
     </div>

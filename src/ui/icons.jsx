@@ -43,3 +43,27 @@ export function BackIcon({ label = 'Back' }) {
     </ChromeIcon>
   )
 }
+
+export function CharacterIcon({ label = 'Character' }) {
+  return <ChromeIcon label={label}><circle cx="10" cy="6" r="3" fill="none" stroke="currentColor" strokeWidth="1.5" /><path d="M4 17c.8-3 2.7-4.5 6-4.5s5.2 1.5 6 4.5" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" /></ChromeIcon>
+}
+
+export function TalentIcon({ label = 'Talents' }) {
+  return <ChromeIcon label={label}><path d="M10 2.5l2 4 4.5.7-3.2 3.1.8 4.5-4.1-2.1-4.1 2.1.8-4.5-3.2-3.1L8 6.5z" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round" /></ChromeIcon>
+}
+
+export function QuestIcon({ label = 'Quests' }) {
+  return <ChromeIcon label={label}><path d="M4 3.5h12v13H4zM7 7h6M7 10h6M7 13h4" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" /></ChromeIcon>
+}
+
+export function BagIcon({ label = 'Bags' }) {
+  return <ChromeIcon label={label}><path d="M5 6.5h10l1 10H4zM7 6.5V5a3 3 0 016 0v1.5" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round" /></ChromeIcon>
+}
+
+export function MapIcon({ label = 'Map' }) {
+  return <ChromeIcon label={label}><path d="M3 4l4-1.5 6 2L17 3v13l-4 1.5-6-2L3 17zM7 2.5v13M13 4.5v13" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round" /></ChromeIcon>
+}
+
+export function HelpIcon({ label = 'Help' }) {
+  return <ChromeIcon label={label}><circle cx="10" cy="10" r="7" fill="none" stroke="currentColor" strokeWidth="1.4" /><path d="M7.8 7.5a2.4 2.4 0 114.1 1.7c-.9.8-1.9 1.1-1.9 2.4M10 14.8v.2" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" /></ChromeIcon>
+}

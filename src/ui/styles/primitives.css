@@ -3,11 +3,11 @@
 /* ---------- primitives ---------- */
 .panel {
   position: absolute;
-  background: #0d0f14ee;
-  border: 1px solid #8a6d3b;
-  border-radius: 4px;
-  box-shadow: inset 0 0 12px rgba(0, 0, 0, 0.6), 0 4px 18px rgba(0, 0, 0, 0.5);
-  color: #fff;
+  background: var(--surface-panel);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-panel);
+  color: var(--text-primary);
   min-width: 220px;
   max-width: 460px;
 }
@@ -15,24 +15,24 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 6px 10px;
-  border-bottom: 1px solid #8a6d3b66;
+  padding: var(--space-2) var(--space-3);
+  border-bottom: 1px solid color-mix(in srgb, var(--color-amber-400) 42%, transparent);
 }
 .panel-title {
-  color: #ffd100;
-  font-size: 15px;
+  color: var(--color-amber-300);
+  font-size: var(--font-size-lg);
   letter-spacing: 0.5px;
 }
 .panel-close {
   background: none;
   border: none;
-  color: #c8aa64;
+  color: var(--text-muted);
   cursor: pointer;
   font-size: 13px;
   font-family: inherit;
 }
-.panel-close:hover { color: #ffd100; }
-.panel-body { padding: 10px; }
+.panel-close:hover { color: var(--color-amber-300); }
+.panel-body { padding: var(--space-3); }
 
 /* ---------- money (WoW gold/silver/copper, colored coin dots) ---------- */
 .money { display: inline-flex; align-items: center; gap: 7px; }
@@ -48,20 +48,20 @@
 .bar {
   position: relative;
   height: 14px;
-  background: #10131a;
-  border: 1px solid #000;
-  border-radius: 2px;
+  background: var(--color-charcoal-950);
+  border: 1px solid var(--color-charcoal-950);
+  border-radius: var(--radius-sm);
   overflow: hidden;
 }
 .bar-fill {
   height: 100%;
   transition: width 120ms linear;
 }
-.bar-hp .bar-fill { background: linear-gradient(#5cb85c, #2e7d32); }
-.bar-mana .bar-fill { background: linear-gradient(#4a90d9, #1f4e8c); }
-.bar-rage .bar-fill { background: linear-gradient(#a02c2c, #5c1414); }
-.bar-xp .bar-fill { background: linear-gradient(#9b59d0, #5b2d8a); }
-.bar-cast .bar-fill { background: linear-gradient(#e8c46a, #a8842f); transition: none; }
+.bar-hp .bar-fill { background: linear-gradient(var(--color-recovery-300), var(--color-recovery-400)); }
+.bar-mana .bar-fill { background: linear-gradient(var(--color-cyan-300), var(--color-cyan-400)); }
+.bar-rage .bar-fill { background: linear-gradient(var(--color-danger-300), var(--color-danger-400)); }
+.bar-xp .bar-fill { background: linear-gradient(var(--color-amber-300), var(--color-amber-400)); }
+.bar-cast .bar-fill { background: linear-gradient(var(--color-amber-300), var(--color-amber-400)); transition: none; }
 .bar-text {
   position: absolute;
   inset: 0;
@@ -69,38 +69,38 @@
   align-items: center;
   justify-content: center;
   font-size: 10px;
-  color: #fff;
-  text-shadow: 0 1px 2px #000;
+  color: var(--text-primary);
+  text-shadow: 0 1px 2px var(--color-charcoal-950);
   pointer-events: none;
   white-space: nowrap;
 }
 
 .game-button {
-  background: #181c26;
-  border: 1px solid #8a6d3b;
-  border-radius: 4px;
-  color: #e8dcc0;
+  background: var(--color-metal-800);
+  border: 1px solid var(--color-metal-700);
+  border-radius: var(--radius-sm);
+  color: var(--text-primary);
   font-family: inherit;
   font-size: 14px;
-  padding: 6px 18px;
+  padding: var(--space-2) var(--space-4);
   cursor: pointer;
 }
 .game-button:hover:not(:disabled) {
-  border-color: #c8aa64;
-  color: #ffd100;
-  background: #20242f;
+  border-color: var(--color-cyan-400);
+  color: var(--color-cyan-300);
+  background: var(--color-metal-700);
 }
 .game-button:disabled {
   opacity: 0.45;
   cursor: default;
 }
 
-.elite-mark { color: #ffd100; }
+.elite-mark { color: var(--color-amber-300); }
 
 /* Emberline primitive overrides and new shared chrome. */
 .panel,
 .surface-panel {
-  background: color-mix(in srgb, var(--color-charcoal-900) 94%, transparent);
+  background: var(--surface-panel);
   border-color: var(--color-metal-700);
   border-radius: var(--radius-md);
   box-shadow: var(--shadow-panel);
@@ -150,6 +150,12 @@
 .status-badge-amber { color: var(--color-amber-300); }
 .status-badge-danger { color: var(--color-danger-300); }
 .slot { box-sizing: border-box; }
+.slot:focus-visible { outline: var(--focus-outline); outline-offset: 2px; }
+.item-slot { position: relative; display: inline-flex; align-items: center; justify-content: center; padding: 0; cursor: pointer; }
+.item-slot-icon { font-size: 19px; line-height: 1; pointer-events: none; }
+.item-slot-count { position: absolute; right: 2px; bottom: 1px; color: var(--text-primary); font-size: var(--font-size-xs); font-variant-numeric: tabular-nums; text-shadow: 0 1px 2px var(--color-charcoal-950); pointer-events: none; }
+.item-slot-empty { color: var(--text-disabled); font-size: var(--font-size-xs); text-align: center; text-transform: uppercase; }
+.section-label { color: var(--color-amber-400); font-size: var(--font-size-xs); letter-spacing: .12em; line-height: var(--line-tight); text-transform: uppercase; }
 .keycap {
   display: inline-grid;
   place-items: center;
