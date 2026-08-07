@@ -35,6 +35,8 @@ node scripts/multiplayer.mjs   # 9 assertions: two clients, move relay, chat ded
 - Loot with rarities (poor → epic), vendors, bags, equipment, talents at 10.
 - See `docs/GAME_DESIGN.md` for the full design and
   `docs/THREEJS_DETAIL_TECHNIQUES.md` for the graphics techniques.
+- See `docs/PROJECT_CONTEXT.md` for the architecture map, non-negotiable
+  contracts, integrated systems, and an AI/developer orientation guide.
 
 ## Controls
 
