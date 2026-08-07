@@ -83,6 +83,72 @@ export function IconTile({ children, label, className = '' }) {
   return <span className={`icon-tile ${className}`} aria-label={label}>{children}</span>
 }
 
+const REACTION_META = {
+  hostile: { icon: '⚔', label: 'Hostile' },
+  neutral: { icon: '◆', label: 'Neutral' },
+  friendly: { icon: '✚', label: 'Friendly' },
+}
+
+const UNIT_KIND_LABELS = {
+  mob: 'Mob',
+  npc: 'NPC',
+  player: 'Player',
+  pet: 'Pet',
+}
+
+// Shared frame shell. Unit-specific components own the data and intents; this
+// primitive only gives every unit the same accessible surface and grammar.
+export function UnitFrame({ kind = 'unit', className = '', children, ...rest }) {
+  return (
+    <section className={`unit-frame unit-frame-${kind} ${className}`} data-unit-kind={kind} {...rest}>
+      {children}
+    </section>
+  )
+}
+
+export function UnitIdentity({
+  name,
+  level,
+  kind = 'unit',
+  reaction = 'friendly',
+  elite = false,
+  classLabel,
+  roleLabel,
+  status,
+  nameColor,
+  className = '',
+}) {
+  const meta = REACTION_META[reaction] || REACTION_META.friendly
+  const kindLabel = UNIT_KIND_LABELS[kind]
+  return (
+    <div className={`unit-identity unit-identity-${reaction} ${className}`}>
+      <span className="unit-reaction" title={meta.label} aria-label={meta.label}>{meta.icon}</span>
+      <span className="unit-name" style={nameColor ? { color: nameColor } : undefined}>{name || 'Unknown unit'}</span>
+      {elite && <span className="unit-elite" title="Elite" aria-label="Elite">✦</span>}
+      {level != null && <span className="unit-level">Lv {level}</span>}
+      {classLabel && <span className="unit-class">{classLabel}</span>}
+      {roleLabel && <span className="unit-role">{roleLabel}</span>}
+      {kindLabel && <span className="unit-kind">{kindLabel}</span>}
+      {status && <span className="unit-identity-status">{status}</span>}
+    </div>
+  )
+}
+
+export function AuraTray({ buffs = [], now = 0, className = '' }) {
+  const activeBuffs = buffs.filter((buff) => buff?.until > now)
+  if (!activeBuffs.length) return null
+  return (
+    <div className={`aura-tray buff-row ${className}`} role="list" aria-label="Active buffs">
+      {activeBuffs.map((buff) => (
+        <IconTile key={buff.id} className="buff-icon" label={buff.name}>
+          {buff.icon}
+          <span className="buff-time">{Math.ceil((buff.until - now) / 1000)}</span>
+        </IconTile>
+      ))}
+    </div>
+  )
+}
+
 function anchorRect(anchor) {
   if (!anchor) return null
   if (typeof anchor.getBoundingClientRect === 'function') return anchor.getBoundingClientRect()

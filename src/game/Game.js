@@ -958,7 +958,7 @@ export class Game {
         attackDamage: this.pet.attackDamage, armor: this.pet.armor, crit: this.pet.crit,
         cadence: this.pet.cadence,
         stats: { ...this.pet.stats },
-        dead: this.pet.dead, passive: this.pet.passive,
+        dead: this.pet.dead, passive: this.pet.passive, petState: this.pet.petState,
       } : null,
       player: {
         name: p.name, cls: p.cls, classDef: { name: p.classDef.name, color: p.classDef.color, resource: p.classDef.resource },
@@ -987,13 +987,18 @@ export class Game {
   syncTarget() {
     const t = this.target;
     if (!t) { useStore.setState({ target: null }); return; }
+    const kind = t.tpl ? 'mob' : t.def ? 'npc' : 'player';
+    const reaction = kind === 'mob' ? (t.tpl.neutral ? 'neutral' : 'hostile') : 'friendly';
+    const hp = Number.isFinite(t.hp) ? Math.round(t.hp) : null;
+    const maxHp = Number.isFinite(t.maxHp) && t.maxHp > 0 ? t.maxHp : null;
+    const hpPct = hp != null && maxHp != null ? Math.max(0, Math.min(1, hp / maxHp)) : null;
     useStore.setState({
       target: {
-        id: t.id, name: t.name || t.tpl?.name,
+        kind, id: t.id, name: t.name || t.tpl?.name,
         level: t.tpl?.level ?? this.player.level,
-        hp: t.hp !== undefined ? Math.round(t.hp) : null,
-        maxHp: t.maxHp ?? null,
-        hostile: !!t.hostile, elite: !!t.elite, dead: !!t.dead,
+        hp, maxHp, hpPct,
+        hostile: !!t.hostile, reaction, elite: !!t.elite, dead: !!t.dead,
+        lockable: kind === 'mob' && this.isLiveHostileTarget(t),
         cls: t.cls,
       },
     });
@@ -1117,15 +1122,21 @@ export class Game {
       const targeted = this.target === mob;
       push(`m${mob.id}`, mob.pos, mob.height, {
         name: mob.tpl.name, level: mob.tpl.level, kind: 'mob',
-        hp: mob.hp / mob.maxHp, elite: mob.elite, targeted,
+        hpPct: mob.hp / mob.maxHp, reaction: mob.tpl.neutral ? 'neutral' : 'hostile',
+        elite: mob.elite, targeted,
         aggro: mob.aggroed,
       });
     }
     for (const npc of this.npcs.values()) {
-      push(`n${npc.id}`, npc.pos, npc.model.height, { name: npc.name, kind: 'npc', targeted: this.target === npc });
+      push(`n${npc.id}`, npc.pos, npc.model.height, {
+        name: npc.name, kind: 'npc', reaction: 'friendly', role: npc.def.role,
+        questMarker: npc.markerState, targeted: this.target === npc,
+      });
     }
     for (const rp of this.remotePlayers.values()) {
-      push(`p${rp.id}`, rp.pos, rp.height, { name: rp.name, kind: 'player', targeted: this.target === rp, cls: rp.cls });
+      push(`p${rp.id}`, rp.pos, rp.height, {
+        name: rp.name, kind: 'player', reaction: 'friendly', targeted: this.target === rp, cls: rp.cls,
+      });
     }
     return out;
   }
