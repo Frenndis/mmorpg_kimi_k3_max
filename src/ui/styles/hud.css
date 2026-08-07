@@ -1,0 +1,196 @@
+/* Emberline hud layer. Existing selectors are intentionally retained during migration. */
+
+/* ---------- bottom center: xp / action bar / cast bar ---------- */
+.hud-bottom-center {
+  position: absolute;
+  bottom: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+.xp-bar { width: 460px; }
+.xp-bar .bar { height: 8px; }
+.xp-bar .bar-text { font-size: 8px; opacity: 0.85; }
+
+.action-bar { display: flex; gap: 4px; align-items: center; }
+.action-slot {
+  position: relative;
+  width: 44px;
+  height: 44px;
+  background: #0d0f14ee;
+  border: 1px solid #8a6d3b;
+  border-radius: 4px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: inset 0 0 8px rgba(0, 0, 0, 0.6);
+  padding: 0;
+}
+.action-slot:hover { border-color: #c8aa64; }
+.action-slot.empty { border-color: #8a6d3b55; cursor: default; background: #0d0f1488; }
+.action-slot.unknown .slot-icon { filter: grayscale(1) brightness(0.5); }
+.action-slot.no-resource .slot-icon { filter: sepia(1) hue-rotate(180deg) saturate(3) brightness(0.8); }
+.action-slot.gcd .slot-icon { opacity: 0.55; }
+.slot-icon { font-size: 22px; line-height: 1; pointer-events: none; }
+.slot-key {
+  position: absolute;
+  top: 1px;
+  right: 3px;
+  font-size: 9px;
+  color: #c8aa64;
+  text-shadow: 0 1px 2px #000;
+  pointer-events: none;
+}
+.cd-overlay {
+  position: absolute;
+  inset: 0;
+  border-radius: 3px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+}
+.cd-text {
+  color: #fff;
+  font-size: 15px;
+  text-shadow: 0 1px 3px #000;
+}
+.autoattack-flag {
+  margin-left: 8px;
+  width: 22px;
+  height: 22px;
+  border: 1px solid #8a6d3b66;
+  border-radius: 3px;
+  color: #8a6d3b;
+  font-size: 11px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.autoattack-flag.on {
+  color: #ffd100;
+  border-color: #c8aa64;
+  box-shadow: 0 0 8px rgba(255, 209, 0, 0.4);
+}
+
+.cast-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: #0d0f14cc;
+  border: 1px solid #8a6d3b;
+  border-radius: 4px;
+  padding: 5px 10px;
+  width: 320px;
+}
+.cast-icon { font-size: 20px; }
+.cast-body { flex: 1; display: flex; flex-direction: column; gap: 3px; }
+.cast-name { font-size: 12px; color: #e8c46a; }
+
+/* ---------- chat ---------- */
+.chat-box {
+  position: absolute;
+  left: 14px;
+  bottom: 14px;
+  width: 360px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.chat-list {
+  max-height: 180px;
+  overflow-y: auto;
+  background: #0d0f1488;
+  border: 1px solid #8a6d3b44;
+  border-radius: 4px;
+  padding: 6px 8px;
+  font-size: 12px;
+  line-height: 1.45;
+  scrollbar-width: thin;
+}
+.chat-line { text-shadow: 0 1px 2px #000; word-wrap: break-word; }
+.chat-say { color: #fff; }
+.chat-sys { color: #ffd100; }
+.chat-quest { color: #e8a33d; }
+.chat-loot { color: #6fdc73; }
+.chat-loot .chat-from { color: #e08fd0; }
+.chat-from { color: #9ecbff; }
+.chat-input {
+  background: #0d0f14ee;
+  border: 1px solid #8a6d3b;
+  border-radius: 4px;
+  color: #fff;
+  font-family: inherit;
+  font-size: 13px;
+  padding: 6px 10px;
+  outline: none;
+}
+
+/* ---------- menu bar ---------- */
+.menu-bar {
+  position: absolute;
+  right: 14px;
+  bottom: 14px;
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+.menu-button {
+  background: #0d0f14ee;
+  border: 1px solid #8a6d3b;
+  border-radius: 4px;
+  color: #e8dcc0;
+  font-family: inherit;
+  font-size: 12px;
+  padding: 6px 10px;
+  cursor: pointer;
+}
+.menu-button:hover, .menu-button.active {
+  border-color: #c8aa64;
+  color: #ffd100;
+}
+.realm-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  display: inline-block;
+}
+.realm-dot.online { background: #4caf50; box-shadow: 0 0 6px #4caf50; }
+.realm-dot.offline { background: #c0392b; box-shadow: 0 0 6px #c0392b; }
+
+/* Quest tracker (right side of HUD) */
+.quest-tracker {
+  position: absolute; top: 252px; right: 14px; width: 250px;
+  pointer-events: none; z-index: 10; text-align: left;
+}
+.quest-tracker-title {
+  color: #c8aa64; font-size: 13px; letter-spacing: 1px; text-transform: uppercase;
+  border-bottom: 1px solid #8a6d3b66; margin-bottom: 6px; padding-bottom: 3px;
+}
+.quest-tracker-quest { margin-bottom: 10px; }
+.quest-tracker-name { color: #ffd100; font-size: 14px; margin-bottom: 2px; }
+.quest-tracker-obj { color: #e8e4da; font-size: 12.5px; margin-left: 8px; }
+.quest-tracker-obj.done { color: #5dff6e; }
+.quest-tracker-obj .qt-dim { color: #9a958a; }
+
+.hud-bottom-center { max-width: calc(100% - var(--space-4)); z-index: 1; }
+.action-slot {
+  border-color: var(--color-metal-700);
+  background: color-mix(in srgb, var(--color-charcoal-900) 92%, transparent);
+  transition: border-color var(--motion-fast), box-shadow var(--motion-fast);
+}
+.action-slot:hover { border-color: var(--color-cyan-400); box-shadow: 0 0 0 1px color-mix(in srgb, var(--color-cyan-400) 42%, transparent); }
+.action-slot.empty { border-color: color-mix(in srgb, var(--color-metal-700) 50%, transparent); }
+.action-slot .slot-key { background: transparent; border: 0; }
+.game-button { min-width: 44px; min-height: 44px; border-color: var(--color-metal-700); color: var(--color-parchment-100); }
+.game-button:hover:not(:disabled) { border-color: var(--color-cyan-400); color: var(--color-cyan-300); }
+.menu-button { min-height: 44px; border-color: var(--color-metal-700); }
+.menu-button:hover, .menu-button.active { border-color: var(--color-amber-400); color: var(--color-amber-300); }
+.bar-fill { transition: width var(--motion-fast); }
+.bar-hp .bar-fill { background: linear-gradient(var(--color-recovery-300), var(--color-recovery-400)); }
+.bar-mana .bar-fill { background: linear-gradient(var(--color-cyan-300), var(--color-cyan-400)); }
+.bar-rage .bar-fill { background: linear-gradient(var(--color-danger-300), var(--color-danger-400)); }

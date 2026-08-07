@@ -1,0 +1,152 @@
+/* Emberline character layer. Existing selectors are intentionally retained during migration. */
+
+/* ---------- character select ---------- */
+.char-select {
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background:
+    radial-gradient(ellipse at 50% 30%, rgba(200, 120, 40, 0.12), transparent 60%),
+    #06070add;
+  pointer-events: auto;
+}
+.cs-inner {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 18px;
+  max-width: 980px;
+  padding: 30px;
+}
+.cs-title {
+  margin: 0;
+  font-size: 64px;
+  letter-spacing: 10px;
+  color: #ffd100;
+  text-shadow: 0 0 24px rgba(255, 209, 0, 0.35), 0 2px 4px #000;
+  font-weight: normal;
+}
+.cs-tagline {
+  color: #c8aa64;
+  font-style: italic;
+  letter-spacing: 3px;
+  margin-top: -12px;
+}
+.cs-name-row { display: flex; flex-direction: column; gap: 6px; align-items: center; }
+.cs-label { color: #c8aa64; font-size: 13px; letter-spacing: 1px; }
+.cs-name-input {
+  background: #0d0f14;
+  border: 1px solid #8a6d3b;
+  border-radius: 4px;
+  color: #fff;
+  font-family: inherit;
+  font-size: 18px;
+  padding: 8px 14px;
+  text-align: center;
+  width: 260px;
+  outline: none;
+}
+.cs-name-input:focus { border-color: #c8aa64; }
+.cs-classes { display: flex; flex-wrap: wrap; justify-content: center; gap: 16px; }
+.cs-class-card {
+  width: 220px;
+  background: #0d0f14ee;
+  border: 1px solid #8a6d3b;
+  border-radius: 4px;
+  padding: 14px;
+  cursor: pointer;
+  color: #ddd;
+  font-family: inherit;
+  text-align: left;
+  box-shadow: inset 0 0 12px rgba(0, 0, 0, 0.6);
+}
+.cs-class-card:hover { border-color: #c8aa64; }
+.cs-class-card.selected {
+  border-color: var(--class-color);
+  box-shadow: 0 0 16px var(--class-color), inset 0 0 12px rgba(0, 0, 0, 0.6);
+}
+.cs-class-name { font-size: 20px; margin-bottom: 6px; }
+.cs-class-desc { font-size: 12px; color: #bbb; min-height: 48px; }
+.cs-class-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  font-size: 11px;
+  color: #999;
+  margin-top: 8px;
+}
+.cs-class-resource { font-size: 11px; color: #c8aa64; margin-top: 6px; font-style: italic; }
+.cs-enter { font-size: 20px; padding: 10px 44px; }
+.cs-note { font-size: 11px; color: #777; font-style: italic; }
+
+/* ---------- character window ---------- */
+.char-columns { display: flex; gap: 16px; }
+.paper-doll {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  align-items: center;
+  background: radial-gradient(circle at 50% 40%, #1a1e28, #0d0f14);
+  border: 1px solid #8a6d3b44;
+  border-radius: 4px;
+  padding: 12px;
+}
+.doll-row { display: flex; gap: 5px; }
+.doll-slot {
+  width: 44px;
+  height: 44px;
+  background: #10131a;
+  border: 1px solid #8a6d3b55;
+  border-radius: 3px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+}
+.doll-slot:hover { border-color: #c8aa64; }
+.doll-slot-label {
+  font-size: 8px;
+  color: #8a6d3b;
+  text-transform: uppercase;
+  pointer-events: none;
+}
+.char-stats { flex: 1; font-size: 13px; }
+.char-stats-title { font-size: 16px; }
+.char-stats-sub { color: #999; font-size: 12px; margin-bottom: 8px; }
+.stat-line { color: #ddd; margin: 2px 0; }
+.char-money { color: #e8c46a; margin-top: 8px; }
+
+/* ---------- talents ---------- */
+.talents-points { color: #ffd100; font-size: 15px; margin-bottom: 8px; }
+.talents-locked { color: #999; font-style: italic; margin-bottom: 8px; }
+.talent-tier { margin-bottom: 10px; }
+.talent-tier-name { color: #c8aa64; font-size: 11px; letter-spacing: 1px; margin-bottom: 4px; }
+.talent-row { display: flex; gap: 8px; }
+.talent-box {
+  flex: 1;
+  background: #10131a;
+  border: 1px solid #8a6d3b55;
+  border-radius: 4px;
+  padding: 8px;
+  font-family: inherit;
+  text-align: left;
+  cursor: default;
+}
+.talent-box.available { cursor: pointer; border-color: #c8aa64; }
+.talent-box.available:hover { background: #181c26; }
+.talent-box.learned { border-color: #ffd100; box-shadow: 0 0 8px rgba(255, 209, 0, 0.25); }
+.talent-name { color: #ffd100; font-size: 13px; }
+.talent-box:not(.learned):not(.available) .talent-name { color: #999; }
+.talent-desc { color: #bbb; font-size: 11px; margin: 4px 0; }
+.talent-state { color: #c8aa64; font-size: 10px; font-style: italic; }
+
+.paper-doll { background: var(--color-charcoal-900); border-color: var(--color-metal-700); }
+.doll-slot { min-width: 44px; min-height: 44px; border-color: var(--color-metal-700); }
+.doll-slot:hover { border-color: var(--color-cyan-400); }
+.char-stats-title, .talent-name { color: var(--color-amber-300); }
+.talent-box { border-color: var(--color-metal-700); }
+.talent-box.available { border-color: var(--color-amber-400); }

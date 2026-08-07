@@ -17,7 +17,7 @@ export default function PetFrame() {
           {pet.dead ? <span className="pet-state"> — reviving…</span>
             : pet.passive ? <span className="pet-state"> — following</span> : null}
         </div>
-        <Bar kind="hp" value={pet.hp} max={pet.maxHp} />
+        <div className="unit-meter"><span className="meter-label">HP</span><Bar kind="hp" value={pet.hp} max={pet.maxHp} text={`${pet.hp}/${pet.maxHp}`} /></div>
         <div className="pet-commands">
           <GameButton className="pet-cmd" onClick={() => game?.petAttack()} title="Send your pet at your current target">Attack</GameButton>
           <GameButton className="pet-cmd" onClick={() => game?.petFollow()} title="Recall your pet; it stays passive until ordered to attack">Follow</GameButton>

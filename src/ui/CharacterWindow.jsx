@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useStore } from '../state/store.js'
 import { getGame } from '../game/Game.js'
-import { Panel, Money } from './primitives.jsx'
+import { IconTile, Panel, Money, Slot } from './primitives.jsx'
 import ItemTooltip from './ItemTooltip.jsx'
 import { itemIcon, rarityColor, slotName } from './util.js'
 
@@ -33,7 +33,8 @@ export default function CharacterWindow() {
                 {row.map((slot) => {
                   const item = player.equipment?.[slot]
                   return (
-                    <button
+                    <Slot
+                      as="button"
                       type="button"
                       key={slot}
                       className="doll-slot"
@@ -49,13 +50,16 @@ export default function CharacterWindow() {
                         item && setTip({ item, x: e.clientX, y: e.clientY, hint: 'Click to unequip' })
                       }
                       onMouseLeave={() => setTip(null)}
+                      onFocus={(e) => item && setTip({ item, x: e.currentTarget.getBoundingClientRect().right, y: e.currentTarget.getBoundingClientRect().bottom, hint: 'Click to unequip' })}
+                      onBlur={() => setTip(null)}
+                      aria-describedby={item && tip?.item === item ? 'item-tooltip' : undefined}
                     >
                       {item ? (
-                        <span className="bag-icon">{itemIcon(item)}</span>
+                        <IconTile className="bag-icon">{itemIcon(item)}</IconTile>
                       ) : (
                         <span className="doll-slot-label">{slotName(slot)}</span>
                       )}
-                    </button>
+                    </Slot>
                   )
                 })}
               </div>

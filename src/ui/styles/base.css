@@ -1,0 +1,86 @@
+/* Emberline base layer. Existing selectors are intentionally retained during migration. */
+
+/* Emberfall UI — classic WoW vibe. Georgia serif, near-black panels, gold trim. */
+
+.app-root {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  background: #06070a;
+  font-family: Georgia, 'Times New Roman', Times, serif;
+}
+
+#game-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  z-index: 0;
+}
+
+/* ---------- generic layer rules ---------- */
+.hud {
+  position: absolute;
+  inset: 0;
+  z-index: 10;
+  pointer-events: none; /* clicks pass through to the 3D canvas */
+}
+.hud button,
+.hud input,
+.hud .chat-box {
+  pointer-events: auto;
+}
+.window-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  pointer-events: none;
+}
+.window-layer .panel,
+.window-layer .item-tooltip {
+  pointer-events: auto;
+}
+
+/* Safe shell: persistent HUD anchors stay centered on very wide displays while
+   the world canvas remains full-bleed underneath. */
+.hud-safe-shell {
+  position: absolute;
+  inset: 0;
+  width: min(calc(100% - 32px), var(--hud-shell-max));
+  height: 100%;
+  margin: 0 auto;
+  pointer-events: none;
+}
+.window-group,
+.transient-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.window-group > *,
+.transient-layer > * { pointer-events: auto; }
+.window-group-primary { z-index: 22; }
+.window-group-interaction { z-index: 23; }
+.window-group-full-screen { z-index: 21; }
+.window-group-sidecar { z-index: 20; }
+.transient-layer { z-index: var(--z-transient); pointer-events: none; }
+
+/* Priority slot policy: the higher-attention surface owns the shared rail or
+   sheet without adding a second state machine to Zustand. Bags and Character
+   stay in the sidecar group and therefore coexist. */
+.window-layer:has(.loot-window) .window-group-interaction > *,
+.window-layer:has(.loot-window) .window-group-full-screen > *,
+.window-layer:has(.loot-window) .window-group-sidecar > *,
+.window-layer:has(.vendor-window) .window-group-full-screen > *,
+.window-layer:has(.vendor-window) .window-group-sidecar > *,
+.window-layer:has(.dialog-window) .window-group-full-screen > * {
+  visibility: hidden;
+}
+
+:where(button, input, [tabindex]) { font-family: var(--font-ui); }
+:where(button, input, [role='button']):focus-visible {
+  outline: 2px solid var(--color-cyan-400);
+  outline-offset: 2px;
+}
+:where(button, input, [role='button']):disabled { outline: none; }

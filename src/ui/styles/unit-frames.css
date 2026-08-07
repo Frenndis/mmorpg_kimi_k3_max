@@ -1,0 +1,134 @@
+/* Emberline unit-frames layer. Existing selectors are intentionally retained during migration. */
+
+/* ---------- unit frames ---------- */
+.hud-top-left {
+  position: absolute;
+  top: 14px;
+  left: 14px;
+  display: flex;
+  gap: 14px;
+  align-items: flex-start;
+}
+.unit-frame {
+  display: flex;
+  gap: 8px;
+  background: #0d0f14cc;
+  border: 1px solid #8a6d3b;
+  border-radius: 4px;
+  padding: 8px;
+  box-shadow: inset 0 0 10px rgba(0, 0, 0, 0.55);
+}
+.unit-frame-bars {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: 190px;
+}
+.portrait {
+  position: relative;
+  width: 52px;
+  height: 52px;
+  border-radius: 50%;
+  border: 2px solid #8a6d3b;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 24px;
+  color: #06070a;
+  font-weight: bold;
+  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.35);
+  flex-shrink: 0;
+}
+.portrait-level {
+  position: absolute;
+  bottom: -4px;
+  right: -4px;
+  background: #0d0f14;
+  border: 1px solid #8a6d3b;
+  border-radius: 50%;
+  color: #ffd100;
+  font-size: 10px;
+  width: 18px;
+  height: 18px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.unit-name { font-size: 13px; color: #fff; text-shadow: 0 1px 2px #000; }
+.lock-on-indicator { color: #ffd100; font-size: 10px; letter-spacing: 0.8px; }
+.lock-on-button {
+  align-self: flex-start;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 1px solid #8a6d3b;
+  border-radius: 3px;
+  background: #181c26;
+  color: #c8aa64;
+  cursor: pointer;
+  font-family: inherit;
+  font-size: 16px;
+  line-height: 20px;
+}
+.lock-on-button:hover { border-color: #ffd100; color: #ffd100; }
+.lock-on-button.active {
+  color: #ffd100;
+  border-color: #ffd100;
+  box-shadow: 0 0 8px rgba(255, 209, 0, 0.55);
+}
+
+/* Pet frame: a slimmer unit frame tucked under the player frame (WoW-style). */
+.pf-stack { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
+.pet-frame { padding: 6px 8px; }
+.pet-frame-bars { width: 150px; }
+.pet-state { color: #b8b2a6; font-size: 11px; }
+.pet-commands { display: flex; gap: 6px; }
+.pet-commands .pet-cmd { font-size: 11px; padding: 2px 10px; }
+.unit-level { color: #c8aa64; font-size: 11px; }
+.eat-drink {
+  display: flex;
+  gap: 10px;
+  font-size: 11px;
+  color: #e8c46a;
+  font-style: italic;
+}
+.buff-row { display: flex; gap: 4px; flex-wrap: wrap; }
+.buff-icon {
+  position: relative;
+  font-size: 15px;
+  border: 1px solid #8a6d3b;
+  border-radius: 3px;
+  background: #10131a;
+  padding: 1px 3px;
+}
+.buff-time {
+  position: absolute;
+  bottom: -6px;
+  right: -3px;
+  font-size: 9px;
+  color: #fff;
+  text-shadow: 0 1px 2px #000;
+}
+.target-dead {
+  color: #999;
+  font-style: italic;
+  font-size: 13px;
+  padding: 4px 0;
+}
+
+.unit-frame {
+  border-color: var(--color-metal-700);
+  background: color-mix(in srgb, var(--color-charcoal-900) 88%, transparent);
+  box-shadow: var(--shadow-panel);
+}
+.unit-meter { display: grid; grid-template-columns: 44px minmax(0, 1fr); gap: var(--space-1); align-items: center; }
+.meter-label { color: var(--color-steel-300); font-size: var(--font-size-xs); text-transform: uppercase; letter-spacing: 0.06em; }
+.unit-meter .bar { min-width: 0; }
+.unit-name { color: var(--color-parchment-100); }
+.unit-level { color: var(--color-amber-300); }
+.lock-on-button { width: 44px; height: 44px; min-width: 44px; min-height: 44px; line-height: 1; color: var(--color-cyan-300); border-color: var(--color-metal-700); }
+.lock-on-button.active { color: var(--color-amber-300); border-color: var(--color-amber-400); box-shadow: var(--shadow-selected); }
+.lock-on-button .chrome-icon { width: 20px; height: 20px; margin: auto; }
+.lock-on-indicator { margin-left: var(--space-1); }
+.pet-commands .pet-cmd { min-width: 72px; min-height: 36px; padding: var(--space-1) var(--space-2); }
+.buff-icon { min-width: 28px; min-height: 28px; display: grid; place-items: center; }

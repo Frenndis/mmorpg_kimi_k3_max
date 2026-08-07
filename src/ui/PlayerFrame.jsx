@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useStore } from '../state/store.js'
-import { Bar } from './primitives.jsx'
+import { Bar, IconTile } from './primitives.jsx'
 
 export default function PlayerFrame() {
   const player = useStore((s) => s.player)
@@ -26,13 +26,13 @@ export default function PlayerFrame() {
       </div>
       <div className="unit-frame-bars">
         <div className="unit-name">{player.name}</div>
-        <Bar kind="hp" value={player.hp} max={player.maxHp} text={`${player.hp}/${player.maxHp}`} />
-        <Bar
+        <div className="unit-meter"><span className="meter-label">HP</span><Bar kind="hp" value={player.hp} max={player.maxHp} text={`${player.hp}/${player.maxHp}`} /></div>
+        <div className="unit-meter"><span className="meter-label">{player.resourceName}</span><Bar
           kind={resourceKind}
           value={player.resource}
           max={player.maxResource}
           text={`${player.resource}/${player.maxResource}`}
-        />
+        /></div>
         {(player.eating || player.drinking) && (
           <div className="eat-drink">
             {player.eating && <span>🍞 Eating…</span>}
@@ -42,10 +42,10 @@ export default function PlayerFrame() {
         {buffs.length > 0 && (
           <div className="buff-row">
             {buffs.map((b) => (
-              <span key={b.id} className="buff-icon" title={b.name}>
+              <IconTile key={b.id} className="buff-icon" label={b.name}>
                 {b.icon}
                 <span className="buff-time">{Math.ceil((b.until - now) / 1000)}</span>
-              </span>
+              </IconTile>
             ))}
           </div>
         )}

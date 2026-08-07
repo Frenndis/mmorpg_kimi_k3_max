@@ -1,32 +1,62 @@
 // Tiny "headless UI" primitives reused by all windows for a consistent look.
+import { createPortal } from 'react-dom'
+import { useId, useLayoutEffect, useRef, useState } from 'react'
 import { moneyParts } from './util.js'
+import { CloseIcon } from './icons.jsx'
 
-// React 19: function components accept `ref` as a plain prop, no forwardRef
-// needed. LootWindow uses this to measure the panel for cursor-position clamping.
-export function Panel({ title, onClose, className = '', style, children, ref }) {
+export function Surface({ as: Tag = 'div', variant = 'default', className = '', children, ...rest }) {
   return (
-    <div ref={ref} className={`panel ${className}`} style={style}>
-      {(title || onClose) && (
-        <div className="panel-header">
-          <span className="panel-title">{title}</span>
-          {onClose && (
-            <button type="button" className="panel-close" onClick={onClose}>✕</button>
-          )}
-        </div>
-      )}
-      <div className="panel-body">{children}</div>
-    </div>
+    <Tag className={`surface surface-${variant} ${className}`} {...rest}>
+      {children}
+    </Tag>
   )
 }
 
-export function Bar({ value, max, kind = 'hp', text, className = '' }) {
+export function WindowHeader({ title, onClose, children }) {
+  return (
+    <header className="panel-header window-header">
+      <span className="panel-title window-title">{title}</span>
+      {children}
+      {onClose && (
+        <IconButton className="panel-close" label={`Close ${title || 'window'}`} onClick={onClose}>
+          <CloseIcon />
+        </IconButton>
+      )}
+    </header>
+  )
+}
+
+export function IconButton({ className = '', label, children, ...rest }) {
+  return (
+    <button type="button" className={`icon-button ${className}`} aria-label={label} {...rest}>
+      {children}
+    </button>
+  )
+}
+
+// React 19: function components accept `ref` as a plain prop, no forwardRef
+// needed. LootWindow uses this to measure the panel for cursor-position clamping.
+export function Panel({ title, onClose, className = '', style, children, ref, variant = 'default', ...rest }) {
+  return (
+    <Surface as="section" ref={ref} variant={variant} className={`panel ${className}`} style={style} {...rest}>
+      {(title || onClose) && <WindowHeader title={title} onClose={onClose} />}
+      <div className="panel-body">{children}</div>
+    </Surface>
+  )
+}
+
+export function Meter({ value, max, kind = 'hp', text, className = '' }) {
   const pct = max > 0 ? Math.max(0, Math.min(100, (value / max) * 100)) : 0
   return (
-    <div className={`bar bar-${kind} ${className}`}>
+    <div className={`bar meter bar-${kind} ${className}`} role="meter" aria-valuenow={value} aria-valuemin="0" aria-valuemax={max}>
       <div className="bar-fill" style={{ width: `${pct}%` }} />
       {text != null && <span className="bar-text">{text}</span>}
     </div>
   )
+}
+
+export function Bar(props) {
+  return <Meter {...props} />
 }
 
 export function GameButton({ className = '', children, ...rest }) {
@@ -34,6 +64,115 @@ export function GameButton({ className = '', children, ...rest }) {
     <button type="button" className={`game-button ${className}`} {...rest}>
       {children}
     </button>
+  )
+}
+
+export function StatusBadge({ tone = 'neutral', children, className = '' }) {
+  return <span className={`status-badge status-badge-${tone} ${className}`}>{children}</span>
+}
+
+export function Slot({ as: Tag = 'button', className = '', children, ...rest }) {
+  return <Tag className={`slot ${className}`} {...rest}>{children}</Tag>
+}
+
+export function Keycap({ children, className = '' }) {
+  return <kbd className={`keycap ${className}`}>{children}</kbd>
+}
+
+export function IconTile({ children, label, className = '' }) {
+  return <span className={`icon-tile ${className}`} aria-label={label}>{children}</span>
+}
+
+function anchorRect(anchor) {
+  if (!anchor) return null
+  if (typeof anchor.getBoundingClientRect === 'function') return anchor.getBoundingClientRect()
+  if (anchor.current?.getBoundingClientRect) return anchor.current.getBoundingClientRect()
+  if (anchor.x != null || anchor.y != null) {
+    const x = Number(anchor.x) || 0
+    const y = Number(anchor.y) || 0
+    return { left: x, top: y, right: x, bottom: y, width: 0, height: 0 }
+  }
+  if (anchor.left != null || anchor.top != null) {
+    const left = Number(anchor.left) || 0
+    const top = Number(anchor.top) || 0
+    const width = Number(anchor.width) || 0
+    const height = Number(anchor.height) || 0
+    return { left, top, right: anchor.right ?? left + width, bottom: anchor.bottom ?? top + height, width, height }
+  }
+  return null
+}
+
+function placeTooltip(rect, size, placement, margin = 8) {
+  const viewportWidth = window.visualViewport?.width || window.innerWidth
+  const viewportHeight = window.visualViewport?.height || window.innerHeight
+  const candidates = placement === 'auto'
+    ? ['top', 'right', 'bottom', 'left']
+    : [placement, 'top', 'right', 'bottom', 'left']
+  const point = (side) => {
+    const gap = 10
+    if (side === 'right') return { left: rect.right + gap, top: rect.top + (rect.height - size.height) / 2 }
+    if (side === 'bottom') return { left: rect.left + (rect.width - size.width) / 2, top: rect.bottom + gap }
+    if (side === 'left') return { left: rect.left - size.width - gap, top: rect.top + (rect.height - size.height) / 2 }
+    return { left: rect.left + (rect.width - size.width) / 2, top: rect.top - size.height - gap }
+  }
+  const fits = ({ left, top }) => (
+    left >= margin && top >= margin && left + size.width <= viewportWidth - margin && top + size.height <= viewportHeight - margin
+  )
+  const preferred = candidates.find((side) => fits(point(side))) || candidates[0]
+  const raw = point(preferred)
+  return {
+    left: Math.round(Math.max(margin, Math.min(raw.left, viewportWidth - size.width - margin))),
+    top: Math.round(Math.max(margin, Math.min(raw.top, viewportHeight - size.height - margin))),
+    placement: preferred,
+  }
+}
+
+// Shared fixed tooltip layer. The anchor can be a pointer ({ x, y }), a DOMRect,
+// an HTMLElement, or a ref. It listens in capture phase so scrolled panels do
+// not leave a tooltip behind, and it tries all four sides before clamping.
+export function TooltipLayer({ anchor, placement = 'auto', id, className = '', children }) {
+  const generatedId = useId().replace(/:/g, '')
+  const tooltipId = id || `tooltip-${generatedId}`
+  const ref = useRef(null)
+  const [position, setPosition] = useState(null)
+
+  useLayoutEffect(() => {
+    if (typeof document === 'undefined') return undefined
+    const update = () => {
+      const rect = anchorRect(anchor)
+      const el = ref.current
+      if (!rect || !el) return
+      const next = placeTooltip(rect, { width: el.offsetWidth, height: el.offsetHeight }, placement)
+      setPosition(next)
+    }
+    update()
+    window.addEventListener('resize', update)
+    window.addEventListener('scroll', update, true)
+    window.visualViewport?.addEventListener('resize', update)
+    return () => {
+      window.removeEventListener('resize', update)
+      window.removeEventListener('scroll', update, true)
+      window.visualViewport?.removeEventListener('resize', update)
+    }
+  }, [anchor, placement])
+
+  if (typeof document === 'undefined') return null
+  return createPortal(
+    <div
+      ref={ref}
+      id={tooltipId}
+      role="tooltip"
+      className={`tooltip-layer ${className}`}
+      data-placement={position?.placement || placement}
+      style={{
+        left: position?.left ?? 8,
+        top: position?.top ?? 8,
+        visibility: position ? 'visible' : 'hidden',
+      }}
+    >
+      {children}
+    </div>,
+    document.body,
   )
 }
 

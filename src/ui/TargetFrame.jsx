@@ -1,7 +1,8 @@
 import { useStore } from '../state/store.js'
 import { CLASSES } from '../game/data/classes.js'
 import { getGame } from '../game/Game.js'
-import { Bar } from './primitives.jsx'
+import { Bar, StatusBadge } from './primitives.jsx'
+import { LockOnIcon } from './icons.jsx'
 
 export default function TargetFrame() {
   const target = useStore((s) => s.target)
@@ -18,7 +19,7 @@ export default function TargetFrame() {
         <div className="unit-name" style={{ color: nameColor }}>
           {target.elite && <span className="elite-mark">✦ </span>}
           {target.name} <span className="unit-level">({target.level})</span>
-          {lockOn && <span className="lock-on-indicator"> LOCKED</span>}
+          {lockOn && <StatusBadge tone="cyan" className="lock-on-indicator">LOCKED</StatusBadge>}
         </div>
         {target.dead ? (
           <div className="target-dead">Dead</div>
@@ -35,7 +36,7 @@ export default function TargetFrame() {
           aria-pressed={lockOn}
           onClick={(e) => { e.stopPropagation(); getGame()?.toggleLockOn() }}
         >
-          ◎
+          <LockOnIcon />
         </button>
       )}
     </div>

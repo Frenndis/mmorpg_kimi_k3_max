@@ -1,0 +1,77 @@
+/* Emberline quests layer. Existing selectors are intentionally retained during migration. */
+
+/* ---------- dialog / quests ---------- */
+.dialog-greeting { font-style: italic; color: #ddd; margin: 4px 0 10px; }
+.dialog-offer {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  width: 100%;
+  background: none;
+  border: none;
+  padding: 5px 4px;
+  cursor: pointer;
+  font-family: inherit;
+  text-align: left;
+}
+.dialog-offer:hover { background: #ffffff11; }
+.offer-mark { color: #ffd100; font-weight: bold; font-size: 16px; }
+.offer-mark.complete { color: #e8c46a; }
+.offer-name { color: #fff; font-size: 14px; }
+.offer-level { color: #999; font-size: 11px; }
+.dialog-none { color: #888; font-style: italic; font-size: 13px; }
+
+.quest-detail-name { color: #ffd100; font-size: 16px; }
+.quest-detail-level { color: #999; font-size: 11px; margin-bottom: 8px; }
+.quest-text { font-size: 13px; color: #ddd; line-height: 1.5; }
+.quest-section {
+  color: #c8aa64;
+  font-size: 12px;
+  letter-spacing: 1px;
+  margin: 10px 0 4px;
+  border-bottom: 1px solid #8a6d3b44;
+  padding-bottom: 2px;
+}
+.quest-objectives { margin: 4px 0; padding-left: 20px; font-size: 13px; }
+.quest-objectives li { margin: 2px 0; }
+.obj-open { color: #fff; }
+.obj-done { color: #6fdc73; }
+.quest-rewards { font-size: 13px; color: #ddd; }
+.quest-rewards-items { display: flex; flex-direction: column; gap: 2px; margin-top: 4px; }
+.quest-reward-item { font-size: 13px; }
+.choose-one { margin-top: 6px; }
+.choose-one-item {
+  display: block;
+  width: 100%;
+  background: #10131a;
+  border: 1px solid #8a6d3b55;
+  border-radius: 3px;
+  padding: 5px 8px;
+  margin: 3px 0;
+  cursor: pointer;
+  font-family: inherit;
+  font-size: 13px;
+  text-align: left;
+}
+.choose-one-item:hover { border-color: #c8aa64; }
+.choose-one-item.selected { border-color: #ffd100; box-shadow: 0 0 8px rgba(255, 209, 0, 0.3); }
+.quest-detail-actions { display: flex; gap: 8px; margin-top: 12px; }
+
+.quest-entry { margin-bottom: 12px; }
+.quest-entry.quest-ready .quest-name { color: #6fdc73; }
+.quest-name { color: #ffd100; font-size: 14px; }
+.quest-text-small { font-style: italic; color: #999; font-size: 11px; margin: 3px 0; }
+.quest-completed { opacity: 0.55; }
+.quest-completed .quest-name { color: #999; }
+
+.dialog-offer {
+  min-height: 44px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+}
+.dialog-offer:hover { border-color: color-mix(in srgb, var(--color-amber-400) 56%, transparent); background: color-mix(in srgb, var(--color-amber-400) 10%, transparent); }
+.dialog-offer.locked { color: var(--color-steel-400); }
+.quest-section { color: var(--color-amber-400); }
+.obj-done, .quest-entry.quest-ready .quest-name { color: var(--color-recovery-300); }
+.quest-detail-actions { align-items: center; justify-content: flex-end; gap: var(--space-2); }
+.quest-detail-actions .game-button { min-width: 96px; }

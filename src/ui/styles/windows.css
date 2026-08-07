@@ -1,0 +1,169 @@
+/* Emberline windows layer. Existing selectors are intentionally retained during migration. */
+
+/* ---------- windows shared ---------- */
+/* Default (no cursor coords, e.g. missing input state): centered like the
+   other modal windows below. When cursor coords are known, LootWindow.jsx
+   adds .loot-window-cursor and sets left/top inline (clamped to viewport). */
+.loot-window { left: 50%; top: 50%; transform: translate(-50%, -50%); width: 240px; }
+.loot-window.loot-window-cursor { left: 0; top: 0; transform: none; }
+.vendor-window { left: 50%; top: 50%; transform: translate(-50%, -50%); width: 460px; max-width: 460px; }
+.dialog-window { left: 50%; top: 50%; transform: translate(-50%, -50%); width: 420px; max-width: 420px; }
+.quest-log { left: 60px; top: 80px; width: 380px; max-height: 70vh; overflow-y: auto; }
+.bags-window { right: 18px; bottom: 90px; }
+.character-window { left: 60px; top: 70px; width: 430px; max-width: 430px; }
+.talents-window { left: 50%; top: 50%; transform: translate(-50%, -50%); width: 440px; max-width: 440px; }
+.help-window { left: 50%; top: 50%; transform: translate(-50%, -50%); width: 340px; }
+
+/* Interaction windows claim the deterministic right rail. Loot remains the
+   cursor-anchored exception above and all progression windows keep their own
+   safe-side positions. */
+.dialog-window {
+  position: fixed;
+  left: auto;
+  right: max(16px, 2vw);
+  top: var(--interaction-rail-top);
+  bottom: var(--interaction-rail-bottom);
+  width: var(--interaction-rail-width);
+  max-width: calc(100vw - 32px);
+  height: auto;
+  max-height: calc(100vh - var(--interaction-rail-top) - var(--interaction-rail-bottom));
+  transform: none;
+  display: flex;
+  flex-direction: column;
+}
+.dialog-window .panel-body {
+  min-height: 0;
+  overflow: auto;
+  scrollbar-width: thin;
+}
+.dialog-window .quest-detail-actions {
+  position: sticky;
+  bottom: calc(var(--space-2) * -1);
+  z-index: 1;
+  margin: auto calc(var(--space-3) * -1) calc(var(--space-2) * -1);
+  padding: var(--space-2) var(--space-3);
+  background: linear-gradient(180deg, transparent, var(--color-charcoal-900) 35%);
+}
+.tooltip-layer.item-tooltip {
+  width: 240px;
+  max-height: min(320px, calc(100vh - 16px));
+  overflow: auto;
+  padding: var(--space-2) var(--space-3);
+  border-color: var(--color-metal-700);
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--color-charcoal-900) 97%, transparent);
+  box-shadow: var(--shadow-panel);
+}
+
+/* ---------- loot ---------- */
+.loot-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  background: none;
+  border: none;
+  border-bottom: 1px solid #8a6d3b22;
+  padding: 5px 4px;
+  cursor: pointer;
+  font-family: inherit;
+  font-size: 13px;
+  text-align: left;
+}
+.loot-row:hover { background: #ffffff11; }
+.loot-icon { font-size: 17px; }
+.loot-name { flex: 1; }
+.loot-all { width: 100%; margin-top: 8px; }
+
+/* ---------- vendor ---------- */
+.vendor-money { color: #e8c46a; font-size: 13px; margin-bottom: 8px; }
+.vendor-columns { display: flex; gap: 14px; }
+.vendor-buy { flex: 1; }
+.vendor-sell { width: 168px; }
+.vendor-section-title {
+  color: #c8aa64;
+  font-size: 12px;
+  letter-spacing: 1px;
+  margin-bottom: 6px;
+  border-bottom: 1px solid #8a6d3b44;
+  padding-bottom: 3px;
+}
+.vendor-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  background: none;
+  border: none;
+  padding: 4px;
+  cursor: pointer;
+  font-family: inherit;
+  font-size: 13px;
+  text-align: left;
+}
+.vendor-row:hover { background: #ffffff11; }
+.vendor-price { color: #e8c46a; font-size: 12px; }
+.sell-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 36px);
+  gap: 4px;
+}
+
+/* ---------- bag slots (bags + vendor sell) ---------- */
+.bags-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 40px);
+  gap: 5px;
+}
+.bags-footer {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 8px;
+  padding-top: 6px;
+  border-top: 1px solid #8a6d3b44;
+}
+.bag-slot {
+  position: relative;
+  width: 40px;
+  height: 40px;
+  background: #10131a;
+  border: 1px solid #8a6d3b55;
+  border-radius: 3px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+}
+.sell-grid .bag-slot { width: 36px; height: 36px; }
+.bag-slot:hover { border-color: #c8aa64; }
+.bag-icon { font-size: 19px; pointer-events: none; }
+.bag-count {
+  position: absolute;
+  bottom: 0;
+  right: 2px;
+  font-size: 10px;
+  color: #fff;
+  text-shadow: 0 1px 2px #000;
+  pointer-events: none;
+}
+
+/* ---------- item tooltip ---------- */
+.item-tooltip {
+  position: fixed;
+  z-index: 35;
+  width: 240px;
+  background: #0d0f14f5;
+  border: 1px solid #8a6d3b;
+  border-radius: 4px;
+  padding: 8px 10px;
+  font-size: 12px;
+  pointer-events: none;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.6);
+}
+.tt-name { font-size: 14px; margin-bottom: 2px; }
+.tt-sub { color: #999; font-size: 11px; margin-bottom: 6px; }
+.tt-stat { color: #6fdc73; }
+.tt-use { color: #e8c46a; }
+.tt-price { color: #e8c46a; margin-top: 6px; }
+.tt-hint { color: #c8aa64; font-style: italic; margin-top: 4px; font-size: 11px; }

@@ -30,39 +30,51 @@ export default function HUD() {
       <Nameplates />
       {/* z-10: HUD root is click-through; interactive children re-enable events */}
       <div className="hud">
-        <div className="hud-top-left">
-          <div className="pf-stack">
-            <PlayerFrame />
-            <PetFrame />
+        <div className="hud-safe-shell">
+          <div className="hud-top-left">
+            <div className="pf-stack">
+              <PlayerFrame />
+              <PetFrame />
+            </div>
+            <TargetFrame />
           </div>
-          <TargetFrame />
+          <ChatBox />
+          <div className="hud-bottom-center">
+            <CastBar />
+            <XpBar />
+            <ActionBar />
+          </div>
+          <MenuBar />
+          <Minimap />
+          <QuestTracker />
         </div>
-        <ChatBox />
-        <div className="hud-bottom-center">
-          <CastBar />
-          <XpBar />
-          <ActionBar />
-        </div>
-        <MenuBar />
-        <Minimap />
-        <QuestTracker />
       </div>
-      {/* z-20: windows */}
+      {/* z-20: deterministic window groups. Lower priority groups yield via CSS. */}
       <div className="window-layer">
-        <LootWindow />
-        <VendorWindow />
-        <DialogWindow />
-        <QuestLog />
-        <Bags />
-        <CharacterWindow />
-        <TalentsWindow />
-        <HelpWindow />
-        <WorldMap />
+        <div className="window-group window-group-primary" data-window-group="primary">
+          <LootWindow />
+        </div>
+        <div className="window-group window-group-interaction" data-window-group="interaction">
+          <VendorWindow />
+          <DialogWindow />
+        </div>
+        <div className="window-group window-group-full-screen" data-window-group="full-screen">
+          <WorldMap />
+        </div>
+        <div className="window-group window-group-sidecar" data-window-group="sidecar">
+          <QuestLog />
+          <Bags />
+          <CharacterWindow />
+          <TalentsWindow />
+          <HelpWindow />
+        </div>
       </div>
-      {/* z-30: notifications */}
-      <ZoneBanner />
-      <Toasts />
-      <QuestPing />
+      {/* z-30: transient notifications never claim a window safe area. */}
+      <div className="transient-layer" data-window-group="transient">
+        <ZoneBanner />
+        <Toasts />
+        <QuestPing />
+      </div>
       {/* z-40: death */}
       <DeathOverlay />
     </>

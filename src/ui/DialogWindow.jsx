@@ -115,7 +115,14 @@ export default function DialogWindow() {
   }
 
   return (
-    <Panel title={dialog.name} className="dialog-window" onClose={close}>
+    <Panel
+      title={dialog.name}
+      className="dialog-window interaction-surface"
+      variant="rail"
+      role="dialog"
+      aria-label={`${dialog.name} conversation`}
+      onClose={close}
+    >
       {!detail ? (
         <>
           <p className="dialog-greeting">"{dialog.greeting}"</p>
@@ -127,6 +134,7 @@ export default function DialogWindow() {
                 type="button"
                 key={o.qid}
                 className={`dialog-offer ${o.phase === 'locked' ? 'locked' : ''}`}
+                aria-label={`${q.name}, level ${q.level}, ${o.phase}`}
                 onClick={() => { setDetail(o); setChosen(null) }}
               >
                 <span className={`offer-mark ${o.phase}`}>

@@ -1,0 +1,134 @@
+/* Emberline feedback layer. Existing selectors are intentionally retained during migration. */
+
+/* ---------- zone banner ---------- */
+.zone-banner {
+  position: absolute;
+  top: 22%;
+  left: 0;
+  right: 0;
+  z-index: 30;
+  text-align: center;
+  font-size: 44px;
+  letter-spacing: 6px;
+  color: #ffd100;
+  text-shadow: 0 0 22px rgba(255, 209, 0, 0.45), 0 2px 6px #000;
+  pointer-events: none;
+  animation: zone-fade 3s ease-in-out forwards;
+}
+@keyframes zone-fade {
+  0% { opacity: 0; transform: scale(0.94); }
+  15% { opacity: 1; transform: scale(1); }
+  75% { opacity: 1; }
+  100% { opacity: 0; }
+}
+
+/* ---------- toasts ---------- */
+.toast-stack {
+  position: absolute;
+  top: 12%;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  align-items: center;
+  pointer-events: none;
+}
+.toast {
+  background: #0d0f14ee;
+  border: 1px solid #8a6d3b;
+  border-radius: 4px;
+  padding: 6px 16px;
+  font-size: 14px;
+  color: #fff;
+  animation: toast-in 200ms ease-out;
+}
+@keyframes toast-in {
+  from { opacity: 0; transform: translateY(-8px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.toast-error { border-color: #c0392b; color: #ff8a80; }
+.toast-level { border-color: #ffd100; color: #ffd100; }
+.toast-loot { border-color: #2e7d32; color: #6fdc73; }
+.toast-spell { border-color: #4a90d9; color: #9ecbff; }
+.toast-quest { border-color: #c8aa64; color: #ffd100; }
+
+
+/* ---------- death overlay ---------- */
+.death-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 40;
+  background: rgba(5, 5, 8, 0.72);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 22px;
+  pointer-events: auto;
+}
+.death-text {
+  font-size: 42px;
+  color: #b8c4d8;
+  letter-spacing: 4px;
+  font-style: italic;
+  text-shadow: 0 0 30px rgba(150, 170, 220, 0.5);
+  animation: ghost-pulse 2.6s ease-in-out infinite;
+}
+@keyframes ghost-pulse {
+  0%, 100% { opacity: 0.65; }
+  50% { opacity: 1; }
+}
+.death-release { font-size: 17px; padding: 9px 30px; }
+
+/* Quest progress ping */
+.quest-pings {
+  position: absolute; top: 34%; left: 50%; transform: translateX(-50%);
+  z-index: 30; pointer-events: none; text-align: center;
+}
+.quest-ping {
+  color: #fff; font-size: 19px; font-family: Georgia, serif;
+  text-shadow: 0 0 6px #000, 0 2px 3px #000;
+  animation: questPing 2.6s ease-out forwards;
+}
+@keyframes questPing {
+  0% { opacity: 0; transform: translateY(12px); }
+  12% { opacity: 1; transform: translateY(0); }
+  75% { opacity: 1; }
+  100% { opacity: 0; transform: translateY(-14px); }
+}
+
+/* GCD sweep on action slots */
+.gcd-overlay {
+  position: absolute; inset: 0; border-radius: 3px; pointer-events: none;
+}
+
+/* Spell tooltip (action bar) — anchored above the hovered slot */
+.spell-tooltip {
+  position: absolute; bottom: 54px; left: 50%; transform: translateX(-50%);
+  z-index: 60; width: 240px; pointer-events: none;
+  background: #0d0f14f2; border: 1px solid #c8aa64; border-radius: 4px;
+  padding: 8px 10px; font-size: 12.5px; color: #e8e4da; text-align: left;
+  box-shadow: 0 4px 14px rgba(0,0,0,0.6);
+}
+.spell-tt-head { display: flex; align-items: center; gap: 7px; margin-bottom: 4px; }
+.spell-tt-icon { font-size: 20px; }
+.spell-tt-name { color: #ffd100; font-size: 14px; font-weight: bold; }
+.spell-tt-meta { display: flex; flex-wrap: wrap; gap: 4px 10px; color: #9fc4e8; font-size: 11.5px; margin-bottom: 5px; }
+.spell-tt-effect { color: #ffe08a; font-size: 12px; }
+.spell-tt-desc { color: #b8b2a4; font-style: italic; margin-top: 5px; font-size: 11.5px; }
+
+.tooltip-layer.spell-tooltip {
+  position: fixed;
+  left: auto;
+  top: auto;
+  bottom: auto;
+  transform: none;
+  z-index: var(--z-spell-tooltip);
+  width: 240px;
+  max-width: min(320px, calc(100vw - 16px));
+  box-sizing: border-box;
+  background: color-mix(in srgb, var(--color-charcoal-900) 96%, transparent);
+  border-color: var(--color-amber-400);
+}
