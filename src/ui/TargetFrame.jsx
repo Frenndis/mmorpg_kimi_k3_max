@@ -1,9 +1,11 @@
 import { useStore } from '../state/store.js'
 import { CLASSES } from '../game/data/classes.js'
+import { getGame } from '../game/Game.js'
 import { Bar } from './primitives.jsx'
 
 export default function TargetFrame() {
   const target = useStore((s) => s.target)
+  const lockOn = useStore((s) => s.lockOn)
   if (!target) return null
 
   let nameColor = '#e8c46a' // neutral npc / default
@@ -16,6 +18,7 @@ export default function TargetFrame() {
         <div className="unit-name" style={{ color: nameColor }}>
           {target.elite && <span className="elite-mark">✦ </span>}
           {target.name} <span className="unit-level">({target.level})</span>
+          {lockOn && <span className="lock-on-indicator"> LOCKED</span>}
         </div>
         {target.dead ? (
           <div className="target-dead">Dead</div>
@@ -23,6 +26,18 @@ export default function TargetFrame() {
           <Bar kind="hp" value={target.hp} max={target.maxHp} text={`${target.hp}/${target.maxHp}`} />
         )}
       </div>
+      {target.hostile && !target.dead && (
+        <button
+          type="button"
+          className={`lock-on-button${lockOn ? ' active' : ''}`}
+          title={lockOn ? 'Release lock-on (Numpad 5)' : 'Lock onto target (Numpad 5)'}
+          aria-label={lockOn ? 'Release lock-on' : 'Lock onto target'}
+          aria-pressed={lockOn}
+          onClick={(e) => { e.stopPropagation(); getGame()?.toggleLockOn() }}
+        >
+          ◎
+        </button>
+      )}
     </div>
   )
 }

@@ -49,8 +49,9 @@ node scripts/multiplayer.mjs   # 9 assertions: two clients, move relay, chat ded
 | RMB click NPC | Talk |
 | Wheel | Zoom |
 | Space | Jump |
-| LMB / Tab | Target (Tab also starts auto-attack) |
-| F | Toggle auto-attack |
+| LMB / Tab | Select target only (never starts auto-attack) |
+| F | Toggle auto-attack on a live hostile target |
+| Numpad 5 | Toggle explicit target lock-on |
 | 1–0 | Cast action bar spells |
 | G | Interact / loot |
 | B C L N M H | Bags / Character / Quests / Talents / Map / Help |

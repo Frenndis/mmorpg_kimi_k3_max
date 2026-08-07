@@ -19,6 +19,7 @@ export const useStore = create((set, get) => ({
 
   // ---- target ----
   target: null, // { kind: 'mob'|'player'|'npc', id, name, level, hp, maxHp, hostile, elite, dead }
+  lockOn: false, // explicit camera lock-on state; selection and attacks never set this
 
   // ---- combat feedback ----
   casting: null, // { spellId, name, icon, start, duration }

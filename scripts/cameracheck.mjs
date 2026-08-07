@@ -1,7 +1,9 @@
 // Camera behavior verification (WoW scheme):
 // 1. LMB drag = orbit the camera, character does NOT turn.
 // 2. A/D turns the character; the camera is welded to the turn (zero trail).
-// 3. Q/E strafes in character space; facing unchanged; moving recenters the orbit.
+// 3. Q/E strafes in character space; facing unchanged; moving recenters the orbit out of combat.
+// 4. Combat auto-facing does not move the absolute camera yaw; explicit lock-on
+//    is the only target-facing camera mode and a real drag breaks it.
 // Usage: node scripts/cameracheck.mjs
 import { chromium } from 'playwright';
 import { spawn, execSync } from 'node:child_process';
@@ -111,6 +113,75 @@ await page.mouse.up({ button: 'right' });
 const after4 = await snap();
 const moved4 = Math.hypot(after4.pos[0] - before4.pos[0], after4.pos[2] - before4.pos[2]);
 check('RMB + A strafes (WoW steer-strafe)', moved4 > 1, `moved ${moved4.toFixed(2)}m`);
+
+// 4. Auto-facing is visual-only: the character turns to attack while the
+// absolute camera yaw stays where the player put it.
+await page.evaluate(() => {
+  const g = window.__game;
+  const mob = [...g.mobs.values()].find((m) => !m.dead && m.tpl.id === 'youngWolf');
+  window.__cameraCheckTarget = mob;
+  g.player.pos.set(mob.pos.x + 2.2, g.world.groundHeight(mob.pos.x + 2.2, mob.pos.z), mob.pos.z);
+  g.setTarget(mob);
+  g.cameraRig.yaw = 0.8;
+  g.cameraRig.pitch = 0.2;
+  g.autoAttack = true;
+  mob.hp = 999999;
+});
+await page.waitForTimeout(450);
+const facingBefore = await snap();
+await page.waitForTimeout(450);
+const facingAfter = await snap();
+check('auto-facing turns the character for attack', angDiff(facingAfter.ry, facingBefore.ry) > 0.08, `ry ${facingBefore.ry.toFixed(2)} -> ${facingAfter.ry.toFixed(2)}`);
+check('auto-facing does not derive camera yaw', angDiff(facingAfter.yaw, facingBefore.yaw) < 0.08, `yaw ${facingBefore.yaw.toFixed(2)} -> ${facingAfter.yaw.toFixed(2)}`);
+
+// Strafe while auto-attacking: no hidden recenter toward the target.
+const combatStrafeBefore = await snap();
+await page.keyboard.down('q');
+await page.waitForTimeout(250);
+await page.keyboard.up('q');
+await page.waitForTimeout(250);
+const combatStrafeAfter = await snap();
+check('auto-attack strafe keeps camera yaw absolute', angDiff(combatStrafeAfter.yaw, combatStrafeBefore.yaw) < 0.1, `yaw ${combatStrafeBefore.yaw.toFixed(2)} -> ${combatStrafeAfter.yaw.toFixed(2)}`);
+check('auto-attack strafe moves the player', Math.hypot(combatStrafeAfter.pos[0] - combatStrafeBefore.pos[0], combatStrafeAfter.pos[2] - combatStrafeBefore.pos[2]) > 0.6);
+
+// Explicit lock-on only: it eases the camera toward the target without a snap
+// and keeps the target in the central safe zone.
+await page.evaluate(() => {
+  const g = window.__game;
+  const mob = [...g.mobs.values()].find((m) => !m.dead && m !== window.__cameraCheckTarget && m.tpl.id === 'youngWolf');
+  window.__cameraCheckTarget = mob;
+  g.autoAttack = false;
+  g.player.pos.set(mob.pos.x + 10, g.world.groundHeight(mob.pos.x + 10, mob.pos.z), mob.pos.z);
+  g.setTarget(mob);
+  g.cameraRig.yaw = 2.4;
+  g.cameraRig.pitch = 0.32;
+});
+await page.waitForTimeout(350);
+const lockStart = await page.evaluate(() => ({ active: window.__game.cameraRig.lockOnActive, yaw: window.__game.cameraRig.yaw }));
+await page.keyboard.press('Numpad5');
+await page.waitForTimeout(50);
+const lockEarly = await page.evaluate(() => ({ active: window.__game.cameraRig.lockOnActive, yaw: window.__game.cameraRig.yaw }));
+check('Numpad5 enables explicit lock-on', lockEarly.active === true);
+check('lock-on entry is damped', angDiff(lockEarly.yaw, lockStart.yaw) < 1.4, `yaw ${lockStart.yaw.toFixed(2)} -> ${lockEarly.yaw.toFixed(2)}`);
+await page.waitForTimeout(1000);
+const lockedPoint = await page.evaluate(() => {
+  const g = window.__game;
+  const v = window.__cameraCheckTarget.pos.clone();
+  v.y += 0.5;
+  v.project(g.engine.camera);
+  return { x: v.x * 0.5 + 0.5, y: -v.y * 0.5 + 0.5 };
+});
+check('lock-on keeps target in central safe zone', lockedPoint.x > 0.25 && lockedPoint.x < 0.75 && lockedPoint.y > 0.1 && lockedPoint.y < 0.9, JSON.stringify(lockedPoint));
+
+// A real LMB drag is manual camera input and must release lock-on.
+await page.mouse.move(720, 400);
+await page.mouse.down({ button: 'left' });
+await page.mouse.move(860, 400);
+await page.waitForTimeout(100);
+await page.mouse.up({ button: 'left' });
+await page.waitForTimeout(150);
+const afterDrag = await page.evaluate(() => window.__game.cameraRig.lockOnActive);
+check('manual camera drag breaks lock-on', afterDrag === false);
 
 console.log('\nconsole errors:', errors.length ? errors.join(' | ') : 'NONE');
 const failed = results.filter((r) => !r.ok);

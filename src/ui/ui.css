@@ -274,6 +274,27 @@
   justify-content: center;
 }
 .unit-name { font-size: 13px; color: #fff; text-shadow: 0 1px 2px #000; }
+.lock-on-indicator { color: #ffd100; font-size: 10px; letter-spacing: 0.8px; }
+.lock-on-button {
+  align-self: flex-start;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 1px solid #8a6d3b;
+  border-radius: 3px;
+  background: #181c26;
+  color: #c8aa64;
+  cursor: pointer;
+  font-family: inherit;
+  font-size: 16px;
+  line-height: 20px;
+}
+.lock-on-button:hover { border-color: #ffd100; color: #ffd100; }
+.lock-on-button.active {
+  color: #ffd100;
+  border-color: #ffd100;
+  box-shadow: 0 0 8px rgba(255, 209, 0, 0.55);
+}
 
 /* Pet frame: a slimmer unit frame tucked under the player frame (WoW-style). */
 .pf-stack { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }

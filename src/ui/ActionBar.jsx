@@ -113,7 +113,7 @@ export default function ActionBar() {
             onMouseEnter={() => spell && known && setTip(spell)}
             onMouseLeave={() => setTip(null)}
             onClick={() => {
-              if (spellId && known) game?.player.startCast(spellId)
+              if (spellId && known) game?.castSlot(i)
             }}
           >
             <span className="slot-key">{KEYBINDS[i]}</span>

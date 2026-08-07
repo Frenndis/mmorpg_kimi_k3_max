@@ -27,6 +27,7 @@ export class Input {
     this.rmbDrag = 0;
     this.lmbNdc = { x: 0, y: 0 };
     this.lmbDrag = 0;
+    this.manualDrag = false;
     this.pointerLocked = false;
     this.onAction = null;   // (slotIndex) => {}
     this.onTab = null;      // () => {}
@@ -65,6 +66,7 @@ export class Input {
         this.rmb = true;
         this.rmbNdc.x = x; this.rmbNdc.y = y;
         this.rmbDrag = 0;
+        this.manualDrag = false;
         try {
           const p = this.dom.requestPointerLock?.();
           if (p?.catch) p.catch(() => {});
@@ -76,6 +78,7 @@ export class Input {
         this.lmb = true;
         this.lmbNdc.x = x; this.lmbNdc.y = y;
         this.lmbDrag = 0;
+        this.manualDrag = false;
       }
     });
     window.addEventListener('mouseup', (e) => {
@@ -95,6 +98,7 @@ export class Input {
       this.mouseX = e.clientX; this.mouseY = e.clientY;
       if (this.rmb) this.rmbDrag += Math.abs(e.movementX) + Math.abs(e.movementY);
       if (this.lmb) this.lmbDrag += Math.abs(e.movementX) + Math.abs(e.movementY);
+      if (this.rmbDrag >= CLICK_SLOP || this.lmbDrag >= CLICK_SLOP) this.manualDrag = true;
       // Either button feeds the same delta; Game routes it (LMB orbits the
       // camera, RMB turns the character).
       if (this.rmb || this.lmb || document.pointerLockElement === this.dom) {
@@ -117,6 +121,11 @@ export class Input {
   }
 
   down(code) { return this.keys.has(code); }
+
+  // A click may move by a pixel or two without meaning to orbit/steer. Only
+  // the same threshold that suppresses click actions counts as a real manual
+  // camera drag, which is what breaks explicit lock-on.
+  isManualDrag() { return this.manualDrag; }
 
   // Consume accumulated deltas once per frame.
   consumeLook() {

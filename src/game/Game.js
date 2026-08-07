@@ -163,6 +163,7 @@ export class Game {
       net.on('close', () => {
         this.net = null;
         useStore.setState({ connected: false, playerCount: 1 });
+        if (this.target && !this.mobs.has(this.target.id) && !this.npcs.has(this.target.id)) this.setTarget(null);
         for (const rp of this.remotePlayers.values()) rp.dispose();
         this.remotePlayers.clear();
         this.addChat({ from: null, text: 'Disconnected from the realm. Playing solo.', channel: 'sys' });
@@ -175,11 +176,50 @@ export class Game {
 
   // ---------- targeting ----------
   setTarget(entity) {
+    const changed = entity !== this.target;
     this.target = entity;
-    // Switching targets keeps you swinging (classic); dropping the target stops it.
-    if (!entity) this.autoAttack = false;
+    // Selection is never an attack order. This also makes an LMB selection of
+    // another enemy stop an existing attack before the new target is displayed.
+    this.stopAutoAttack();
+    if (changed || !entity) this.clearLockOn();
     this.syncTarget();
     if (entity) this.audio.play('click');
+  }
+
+  isLiveHostileTarget(entity = this.target) {
+    return !!entity && !!entity.hostile && !entity.dead;
+  }
+
+  startAutoAttack() {
+    if (!this.isLiveHostileTarget()) {
+      this.autoAttack = false;
+      return false;
+    }
+    this.autoAttack = true;
+    return true;
+  }
+
+  stopAutoAttack() {
+    this.autoAttack = false;
+  }
+
+  toggleLockOn() {
+    if (this.cameraRig.lockOnActive) {
+      this.clearLockOn();
+      return false;
+    }
+    if (!this.isLiveHostileTarget()) {
+      this.toastOnce('Lock-on requires a live hostile target.', 'error');
+      return false;
+    }
+    this.cameraRig.enableLockOn(this.target);
+    useStore.setState({ lockOn: true });
+    return true;
+  }
+
+  clearLockOn() {
+    this.cameraRig.clearLockOn();
+    useStore.setState({ lockOn: false });
   }
 
   tabTarget() {
@@ -198,7 +238,6 @@ export class Game {
       .sort((a, b) => a.pos.distanceTo(this.player.pos) - b.pos.distanceTo(this.player.pos));
     const idx = candidates.indexOf(this.target);
     this.setTarget(candidates[(idx + 1) % candidates.length]);
-    this.autoAttack = true;
   }
 
   // Raycast the entity under the cursor: { kind: 'mob'|'npc'|'player', entity } | null.
@@ -251,7 +290,7 @@ export class Game {
     if (hit.kind === 'mob') {
       if (hit.entity.dead) { this.tryLoot(hit.entity); return; }
       this.setTarget(hit.entity);
-      this.autoAttack = true;
+      this.startAutoAttack();
       return;
     }
     if (hit.kind === 'npc') { this.interactNpc(hit.entity.id); return; }
@@ -263,8 +302,13 @@ export class Game {
     const map = { KeyB: 'bags', KeyC: 'character', KeyL: 'quests', KeyN: 'talents', KeyH: 'help', KeyM: 'map' };
     if (map[code]) s.toggleWindow(map[code]);
     if (code === 'KeyG') this.interactNearest();
-    if (code === 'KeyF') this.autoAttack = !this.autoAttack;
+    if (code === 'KeyF') {
+      if (this.autoAttack) this.stopAutoAttack();
+      else this.startAutoAttack();
+    }
+    if (code === 'Numpad5') this.toggleLockOn();
     if (code === 'Escape') {
+      if (this.cameraRig.lockOnActive) this.clearLockOn();
       if (s.loot) useStore.setState({ loot: null });
       else if (s.vendor) useStore.setState({ vendor: null });
       else if (s.dialog) useStore.setState({ dialog: null });
@@ -600,11 +644,21 @@ export class Game {
   onMobKilled(mob, xp) {
     this.player.gainXp(xp);
     this.progressKill(mob.tpl.id);
-    if (this.target === mob) this.syncTarget();
+    if (this.target === mob) {
+      this.stopAutoAttack();
+      this.clearLockOn();
+      this.syncTarget();
+    }
   }
 
   onMobHp(mob) {
-    if (this.target === mob) this.syncTarget();
+    if (this.target === mob) {
+      if (mob.dead) {
+        this.stopAutoAttack();
+        this.clearLockOn();
+      }
+      this.syncTarget();
+    }
   }
 
   tryLoot(mob) {
@@ -714,7 +768,7 @@ export class Game {
   onOffensiveCast(spellId) {
     const spell = SPELLS[spellId];
     const t = this.target;
-    if ((spell?.damage || spell?.dot) && t?.hostile && !t.dead) this.autoAttack = true;
+    if ((spell?.damage || spell?.dot) && this.isLiveHostileTarget(t)) this.startAutoAttack();
   }
 
   // Sim calls this the moment an in-progress cast is interrupted (movement,
@@ -726,7 +780,8 @@ export class Game {
 
   // ---------- death ----------
   onPlayerDeath() {
-    this.autoAttack = false;
+    this.stopAutoAttack();
+    this.clearLockOn();
     this.audio.play('death');
     this.addChat({ from: null, text: `You have died. Release to return to ${isRellaRespawn(this.respawnPoint) ? "Rella's Camp" : 'the abbey'}.`, channel: 'sys' });
     this.syncStore(true);
@@ -776,7 +831,7 @@ export class Game {
   sendChat(text) {
     if (!text.trim()) return;
     if (text === '/help') {
-      this.addChat({ from: null, text: 'WS move | AD turn | QE strafe | LMB look | RMB steer | LMB/Tab target | RMB attack/talk | 1-0 spells | G interact | B bags | C character | L quests | N talents | M map | /who', channel: 'sys' });
+      this.addChat({ from: null, text: 'WS move | AD turn | QE strafe | LMB look | RMB steer | LMB/Tab select | RMB enemy attack | F auto-attack | Numpad5 lock-on | 1-0 spells | G interact | B bags | C character | L quests | N talents | M map | /who', channel: 'sys' });
       return;
     }
     if (text === '/who') {
@@ -916,6 +971,7 @@ export class Game {
       casting: p.casting ? { spellId: p.casting.spell.id, name: p.casting.spell.name, icon: p.casting.spell.icon, start: p.casting.start, duration: p.casting.duration } : null,
       cooldowns: { ...p.cooldowns },
       gcdUntil: p.gcdUntil,
+      lockOn: this.cameraRig.lockOnActive,
     });
     this.syncTarget();
   }
@@ -940,13 +996,26 @@ export class Game {
     if (!this._started) return;
     const p = this.player;
 
+    // Server reconciliation, DoTs, and death can invalidate a target between
+    // input frames. Keep combat and lock-on tied to a live hostile entity.
+    if (this.target?.dead) {
+      this.stopAutoAttack();
+      if (this.cameraRig.lockOnActive) this.clearLockOn();
+    }
+    if (this.cameraRig.lockOnActive && (this.cameraRig.lockTarget !== this.target || !this.isLiveHostileTarget())) {
+      this.clearLockOn();
+    }
+
     // Mouse look. RMB drag steers the CHARACTER — the camera is welded behind
-    // the facing, so steering and looking are the same act and there is no
-    // facing pop the moment you start moving. LMB drag orbits the rig alone.
+    // voluntary facing, so steering and looking are the same act and there is
+    // no facing pop the moment you start moving. LMB drag orbits the rig alone.
     // Both apply 1:1; pitch is shared.
     const look = this.input.consumeLook();
+    if (this.cameraRig.lockOnActive && this.input.isManualDrag()) this.clearLockOn();
+    let weldDelta = 0;
     if (this.input.rmb) {
-      p.group.rotation.y -= look.dx * MOUSE_YAW;
+      weldDelta = -look.dx * MOUSE_YAW;
+      p.group.rotation.y += weldDelta;
       this.cameraRig.applyPitch(look.dy);
     } else if (this.input.lmb) {
       this.cameraRig.applyOrbit(look.dx, look.dy);
@@ -954,6 +1023,7 @@ export class Game {
     if (look.wheel) this.cameraRig.zoom(look.wheel);
 
     p.update(dt, t);
+    weldDelta += p.cameraTurnDelta;
     this.pet?.update(dt, t);
     for (const mob of this.mobs.values()) mob.update(dt, t);
     for (const npc of this.npcs.values()) npc.update(dt, t);
@@ -962,10 +1032,11 @@ export class Game {
     this.spellFX.update(dt, (tracked) => tracked.dead ? null : tracked.pos.clone().add(new THREE.Vector3(0, tracked.height * 0.6, 0)));
     this.world.setShadowTarget(p.pos);
     this.world.update(dt, t);
-    // An LMB orbit offset bleeds back to directly-behind once you move — but
-    // never while merely turning, which the weld already handles.
-    if (p.moving && !this.input.lmb) this.cameraRig.recenter(dt);
-    this.cameraRig.update(p.pos, p.group.rotation.y, dt, this.world);
+    // An LMB orbit offset bleeds back to directly-behind once you move outside
+    // combat. During auto-attack it must not drag the camera toward the target
+    // as Player visually auto-faces it.
+    if (p.moving && !this.input.lmb && !this.autoAttack && !this.cameraRig.lockOnActive) this.cameraRig.recenter(dt);
+    this.cameraRig.update(p.pos, p.group.rotation.y, dt, this.world, weldDelta);
 
     // Zone changes.
     const zone = this.world.zoneAt(p.pos);

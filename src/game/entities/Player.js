@@ -68,6 +68,7 @@ export class Player {
     this.moving = false;
     this.speed = 0;
     this.turning = false;
+    this.cameraTurnDelta = 0; // voluntary A/D turn only; auto-facing never contributes
     // Scratch — the movement block runs every frame and must not allocate.
     this._want = new THREE.Vector3();
     this._step = new THREE.Vector3();
@@ -721,6 +722,7 @@ export class Player {
   update(dt, t) {
     const g = this.game;
     const now = performance.now();
+    this.cameraTurnDelta = 0;
     if (this.dead) {
       this.model.animate({ moving: false, speed: 0, attacking: false, casting: false, dead: true, stunned: false }, dt, t);
       return;
@@ -813,7 +815,10 @@ export class Player {
     const turn = (stunned || input.rmb) ? 0
       : (input.down('KeyA') ? 1 : 0) - (input.down('KeyD') ? 1 : 0);
     this.turning = turn !== 0;
-    if (this.turning) this.group.rotation.y += turn * TURN_SPEED * dt;
+    if (this.turning) {
+      this.cameraTurnDelta = turn * TURN_SPEED * dt;
+      this.group.rotation.y += this.cameraTurnDelta;
+    }
     const isMoving = (moveX !== 0 || moveZ !== 0);
     // Any backward component is a backpedal — S+Q used to leak full run speed.
     const backpedal = moveZ < 0;

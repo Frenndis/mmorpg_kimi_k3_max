@@ -10,7 +10,9 @@ ding level 2, and feel every inch of growth.
 2. **A world with edges** — the starting zone is a safe plateau, knowable,
    with the burnt lowland visible from its rim. The descent is the promise.
 3. **Classic combat rhythm** — auto-attack + a small spell kit, GCD, mana,
-   pulling one mob at a time, eating/drinking to recover.
+   pulling one mob at a time, eating/drinking to recover. Selection is separate
+   from attack orders: LMB and Tab select only; RMB on a live enemy, F, or an
+   accepted offensive ability starts auto-attack.
 4. **Readable stylized graphics** — low-poly + vertex-color + baked-style
    lighting, bloom, fog. Detail through layering, not polygon count.
    (See docs/THREEJS_DETAIL_TECHNIQUES.md)
@@ -116,8 +118,9 @@ existing system has to learn about pets:
   and leaves it *passive* until the next Attack order. The frame shows the
   pup's health and its state (following / reviving).
 - **Fights** whatever the owner is fighting: it engages while `autoAttack` is on
-  against a live hostile target, which the sim already turns on for a right-click
-  pull, a Tab pull, and any offensive cast that lands. Bites every 2.0s for 60%
+  against a live hostile target, which the sim turns on for a right-click pull,
+  F, and any accepted offensive ability. LMB and Tab never pull or attack. Bites
+  every 2.0s for 60%
   of the owner's weapon swing, rolling the same physical attack table at the
   owner's level.
 - Its bites are **credited to the owner**. That is what keeps `Mob.js` untouched:
@@ -220,8 +223,13 @@ Fall of Karhold. Exact objectives, rewards and level bands are maintained in
 
 ## Systems checklist
 
-- Third-person camera (orbit + collision), WASD + mouse-look, space jump.
-- Tab-target / click-target, unit frames, enemy nameplates.
+- Third-person camera (orbit + collision), WASD + mouse-look, space jump. Combat
+  auto-facing is visual-only and cannot turn the camera; A/D and RMB steering
+  retain the camera weld. Movement outside combat keeps the normal recentering.
+- Tab-target / click-target, unit frames, enemy nameplates, and explicit FFXIV-
+  style lock-on via Numpad 5 or the target-frame button. Lock-on eases in/out,
+  keeps a live hostile target in the central safe zone, and cancels on toggle,
+  Escape/clear, target change, death/disappearance, or real camera drag.
 - Auto-attack swing timer, GCD 1.5s, cast bars, cooldowns, mana/rage regen.
 - Loot window, bags (16 slots), equip/unequip, character sheet, vendor buy/sell.
 - Combat text (floating damage numbers), XP bar, ding effect + level-up flash.
