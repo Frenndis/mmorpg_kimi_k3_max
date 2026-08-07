@@ -321,6 +321,16 @@
   text-align: center;
   filter: drop-shadow(0 8px 12px rgba(0,0,0,0.42));
 }
+
+/* A conversation rail owns the far-right interaction column. Move the live
+   minimap to the adjacent safe column while that rail is visible so its zoom
+   and map controls remain reachable instead of sitting underneath the panel. */
+@media (min-width: 1024px) {
+  .hud:has(+ .window-layer .dialog-window) .minimap-wrap,
+  .hud:has(+ .window-layer .vendor-window) .minimap-wrap {
+    right: calc(var(--interaction-rail-width) + 24px);
+  }
+}
 .minimap-zone-plate {
   position: relative;
   z-index: 4;
