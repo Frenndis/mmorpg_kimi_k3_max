@@ -255,3 +255,90 @@
   .quest-detail-actions .secondary-action { order: 0; }
   .quest-reward-summary { max-width: 48vw; }
 }
+
+/* UI recovery: compact quest interaction rail and one-row rewards. */
+.dialog-window {
+  position: fixed;
+  left: auto;
+  right: max(14px, 1.5vw);
+  top: 292px;
+  bottom: auto;
+  width: min(390px, calc(100vw - 28px));
+  max-width: 390px;
+  height: auto;
+  max-height: 50vh;
+  transform: none;
+  display: flex;
+  flex-direction: column;
+}
+.dialog-window .panel-header { min-height: 34px; padding: 4px 8px 4px 10px; }
+.dialog-window .panel-close { width: 28px; height: 28px; min-width: 28px; min-height: 28px; padding: 5px; }
+.dialog-window .panel-body { min-height: 0; max-height: calc(50vh - 35px); padding: 9px 10px; overflow-x: hidden; overflow-y: auto; }
+.dialog-context { gap: 0; padding-bottom: 7px; }
+.dialog-greeting { font: italic 11px/1.35 var(--font-display); }
+.dialog-offer { min-height: 40px; padding: 5px 6px; grid-template-columns: 20px minmax(0, 1fr) 16px; }
+.offer-name { font-size: 12px; }
+.offer-meta { font-size: 9px; }
+.quest-detail-heading { gap: 8px; }
+.quest-detail-name { font: 15px/1.15 var(--font-display); }
+.quest-text { margin: 8px 0; font-size: 11px; line-height: 1.4; }
+.quest-section { margin: 9px 0 5px; padding-bottom: 2px; font-size: 9px; }
+.quest-objectives { gap: 2px; font-size: 10px; }
+.quest-objectives li { grid-template-columns: 14px minmax(0, 1fr) auto; }
+.quest-reward-summary-row { gap: 10px; font-size: 10px; }
+.quest-reward-list { gap: 5px; margin-top: 5px; }
+.quest-reward-card {
+  position: relative;
+  display: grid;
+  grid-template-columns: 34px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 7px;
+  box-sizing: border-box;
+  min-height: 58px;
+  padding: 6px;
+  background: rgba(9, 12, 14, .72);
+  border: 1px solid color-mix(in srgb, var(--reward-color, #625d52) 45%, #4d4941);
+  border-radius: 2px;
+  box-shadow: none;
+  cursor: pointer;
+}
+.quest-reward-card:hover, .quest-reward-card:focus-visible { border-color: var(--reward-color, #aa8b4d); outline: none; box-shadow: 0 0 5px rgba(185, 147, 69, .18); }
+.quest-reward-card.selected { border: 1px solid #c2a357; box-shadow: inset 2px 0 #c2a357, 0 0 6px rgba(188, 148, 65, .24); }
+.quest-reward-icon { width: 34px; height: 34px; flex-basis: 34px; font-size: 18px; }
+.quest-reward-copy { display: grid; min-width: 0; gap: 1px; }
+.quest-reward-copy strong { overflow: hidden; font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
+.quest-reward-meta, .quest-reward-summary { overflow: hidden; color: #aaa18f; font-size: 9px; line-height: 1.25; text-overflow: ellipsis; white-space: nowrap; }
+.quest-reward-summary { color: #bdb39e; }
+.reward-selected-label { align-self: start; color: #c9aa60; font-size: 8px; letter-spacing: .08em; text-transform: uppercase; }
+.quest-reward-actions { display: none; }
+.reward-selection-help { font-size: 9px; }
+.reward-inline-inspection { display: none; }
+.quest-detail { box-sizing: border-box; min-width: 0; width: 100%; max-width: 100%; }
+.dialog-window .quest-detail-actions { gap: 6px; margin: 9px 0 0; padding: 7px 10px; }
+.quest-detail-actions .game-button { min-width: 72px; min-height: 30px; padding: 4px 10px; font-size: 11px; }
+.tooltip-layer.item-tooltip { width: min(280px, calc(100vw - 16px)); max-height: min(320px, calc(100vh - 16px)); padding: 8px 10px; font-size: 10px; }
+.tooltip-layer.item-tooltip .tt-name { font-size: 13px; }
+.tooltip-layer.item-tooltip .tt-context, .tooltip-layer.item-tooltip .tt-sub, .tooltip-layer.item-tooltip .tt-stat, .tooltip-layer.item-tooltip .tt-equipped, .tooltip-layer.item-tooltip .tt-delta { font-size: 9px; }
+.app-root:has(.dialog-window) .quest-tracker { opacity: 0; }
+
+@media (pointer: coarse) {
+  .quest-reward-card { padding-right: 102px; }
+  .quest-reward-summary { display: none; }
+  .quest-reward-actions { position: absolute; top: 6px; right: 6px; display: flex; gap: 4px; }
+  .reward-info-button, .reward-select-button { width: 44px; min-width: 44px; height: 44px; min-height: 44px; padding: 0 3px; font-size: 9px; }
+  .tooltip-layer.item-tooltip {
+    left: auto !important;
+    right: max(14px, 1.5vw);
+    top: auto !important;
+    bottom: 8px;
+    width: min(280px, calc(100vw - 16px));
+    max-width: 280px;
+    max-height: min(320px, 42vh);
+  }
+  .dialog-window .game-button { min-height: 44px; }
+}
+
+@media (max-width: 1023px) {
+  .dialog-window { left: 8px; right: 8px; top: auto; bottom: 8px; width: auto; max-width: none; max-height: min(55vh, 400px); }
+  .dialog-window .panel-body { max-height: calc(min(55vh, 400px) - 35px); }
+}

@@ -49,7 +49,9 @@ export default function DialogWindow() {
   useEffect(() => {
     if (!dialog) return
     const focusTimer = setTimeout(() => {
-      const first = panelRef.current?.querySelector('.dialog-offer, .quest-reward-card, .quest-detail-actions .game-button')
+      const first = panelRef.current?.querySelector('.dialog-offer')
+        || panelRef.current?.querySelector('.quest-detail-actions .game-button:not(:disabled)')
+        || panelRef.current?.querySelector('.quest-reward-card')
       first?.focus()
     }, 0)
     return () => clearTimeout(focusTimer)
@@ -160,7 +162,7 @@ export default function DialogWindow() {
         {chooseOne.length > 0 && (
           <div className="choose-one" role="radiogroup" aria-label="Choose one quest reward">
             <div className="quest-section choose-one-heading">Choose one</div>
-            <p className="reward-selection-help">Inspect with hover, focus, or Info. Select only when you are ready.</p>
+            <p className="reward-selection-help">Hover or focus to inspect. Click to select.</p>
             <div className="quest-reward-list">
               {chooseOne.map((itemId, index) => ITEM_TEMPLATES[itemId] && (
                 <QuestRewardItem
@@ -197,9 +199,11 @@ export default function DialogWindow() {
               disabled={!canComplete}
               onClick={() => {
                 if (!canComplete) return
-                game?.turnInQuest(detail.qid, chooseOne.length ? chosen : undefined)
-                setDetail(null)
-                setChosen(null)
+                const result = game?.turnInQuest(detail.qid, chooseOne.length ? chosen : undefined)
+                if (result?.ok) {
+                  setDetail(null)
+                  setChosen(null)
+                }
               }}
             >
               Complete
@@ -227,13 +231,6 @@ export default function DialogWindow() {
       onClose={close}
     >
       <div className="dialog-context" id={`${titleId}-context`}>
-        <div className="dialog-unit-identity">
-          <span className="dialog-unit-mark" aria-hidden="true">✦</span>
-          <span>
-            <strong>{dialog.name}</strong>
-            <small>Dawnshire Abbey · conversation</small>
-          </span>
-        </div>
         <p className="dialog-greeting">“{dialog.greeting}”</p>
       </div>
       {!detail ? (

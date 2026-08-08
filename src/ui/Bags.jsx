@@ -22,6 +22,8 @@ export default function Bags() {
               as="button"
               type="button"
               key={i}
+              item={item}
+              count={item?.count}
               className="bag-slot"
               aria-label={item ? `${item.name}${item.count > 1 ? `, ${item.count} items` : ''}. Click to equip or use` : `Empty bag slot ${i + 1}`}
               onClick={() => {

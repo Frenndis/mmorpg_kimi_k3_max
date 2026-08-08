@@ -13,9 +13,9 @@
 .character-window {
   left: 50%;
   top: 50%;
-  width: min(720px, calc(100vw - 24px));
-  max-width: 720px;
-  max-height: min(86vh, 760px);
+  width: min(560px, calc(100vw - 24px));
+  max-width: 560px;
+  max-height: min(88vh, 700px);
   transform: translate(-50%, -50%);
   overflow: auto;
 }
