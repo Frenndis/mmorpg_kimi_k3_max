@@ -456,13 +456,8 @@ async function runFixedRewardAndComparison(ctx) {
   const fixed = page.locator('.quest-reward-card').first()
   const item = ITEM_TEMPLATES.paddedVest
   const fixedBox = rectFromBox(await fixed.boundingBox())
-  const fixedInfoVisible = await fixed.getByRole('button', { name: 'Info', exact: true }).isVisible()
-  const fixedActionsValid = ctx.inputMode === 'touch'
-    ? fixedInfoVisible
-    : await fixed.getByRole('button', { name: 'Select', exact: true }).count() === 0 && !fixedInfoVisible
-  ctx.check('fixed reward', ctx.inputMode === 'touch'
-    ? 'touch fixed reward stays compact with an explicit Info control'
-    : 'desktop fixed reward is a compact row with touch actions hidden', fixedBox.height <= 64 && fixedActionsValid, JSON.stringify(fixedBox), 'major')
+  const permanentDetails = await fixed.locator('.quest-reward-copy:visible, .quest-reward-actions:visible').count()
+  ctx.check('fixed reward', 'fixed reward renders as an icon-only tile', fixedBox.width <= 46 && fixedBox.height <= 46 && permanentDetails === 0 && await fixed.locator('.quest-reward-icon').isVisible(), JSON.stringify(fixedBox), 'major')
   await bringIntoScrollView(fixed)
   await hoverAt(page, fixed)
   await assertTooltip(ctx, 'fixed reward equipped comparison', item, { fixed: true, equippedText: 'Equipped:' })
@@ -489,13 +484,12 @@ async function runTouchReward(ctx) {
   const card = page.locator('.quest-reward-card').first()
   await bringIntoScrollView(card)
   const before = await page.evaluate(() => ({ chosen: window.__game.questState.chiefWhiskerfang?.chosen, bags: window.__game.player.bags.length }))
-  await card.getByRole('button', { name: 'Info', exact: true }).click({ force: true })
-  ctx.check('touch reward', 'touch Info opens a separate limited tooltip sheet', await page.locator('.tooltip-layer.item-tooltip:visible').count() === 1 && await card.locator('.reward-inline-inspection').count() === 0, '', 'major')
-  await card.getByRole('button', { name: 'Select', exact: true }).click({ force: true })
+  await card.click({ force: true })
+  ctx.check('touch reward', 'touching the icon opens a separate limited tooltip sheet', await page.locator('.tooltip-layer.item-tooltip:visible').count() === 1 && await card.locator('.reward-inline-inspection').count() === 0, '', 'major')
   const after = await page.evaluate(() => ({ chosen: window.__game.questState.chiefWhiskerfang?.chosen, bags: window.__game.player.bags.length }))
-  ctx.check('touch reward', 'touch Select chooses but does not complete or mutate bags', await card.evaluate((element) => element.classList.contains('selected')) && after.chosen === before.chosen && after.bags === before.bags && await page.locator('.dialog-window').count() === 1, JSON.stringify({ before, after }), 'major')
-  ctx.check('touch reward', 'touch targets are at least 44x44 CSS px', await page.evaluate(() => [...document.querySelectorAll('.reward-info-button, .reward-select-button')].every((element) => { const r = element.getBoundingClientRect(); return r.width >= 44 && r.height >= 44 })), '', 'major')
-  await ctx.shot('reward-touch-select')
+  ctx.check('touch reward', 'touching an icon selects without completing or mutating bags', await card.evaluate((element) => element.classList.contains('selected')) && after.chosen === before.chosen && after.bags === before.bags && await page.locator('.dialog-window').count() === 1, JSON.stringify({ before, after }), 'major')
+  ctx.check('touch reward', 'reward icon touch targets are at least 44x44 CSS px', await card.evaluate((element) => { const r = element.getBoundingClientRect(); return r.width >= 44 && r.height >= 44 }), '', 'major')
+  await ctx.shot('reward-touch-icon')
   await page.keyboard.press('Escape')
   await page.keyboard.press('Escape')
 }
@@ -719,7 +713,7 @@ async function runViewport(browser, viewport, inputMode = 'mouse') {
     } else if (viewport[0] === 1280) {
       await runScenario(ctx, 'fixed reward edge inspection', () => runFixedRewardAndComparison(ctx))
     }
-    if (inputMode === 'touch') await runScenario(ctx, 'touch reward Info and Select', () => runTouchReward(ctx))
+    if (inputMode === 'touch') await runScenario(ctx, 'touch reward icon inspection and selection', () => runTouchReward(ctx))
     if (viewport[0] === 1440 && process.env.UI_SKIP_PERFORMANCE !== '1') await runScenario(ctx, 'tooltip edge and nameplate performance', () => runTooltipEdgesAndPerformance(ctx))
     if (errors.length) ctx.check('no console/page errors', 'no console/page errors', false, errors.join(' | '), 'blocker')
     else ctx.check('no console/page errors', 'no console/page errors', true, '', 'blocker')

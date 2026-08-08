@@ -162,7 +162,7 @@ export default function DialogWindow() {
         {chooseOne.length > 0 && (
           <div className="choose-one" role="radiogroup" aria-label="Choose one quest reward">
             <div className="quest-section choose-one-heading">Choose one</div>
-            <p className="reward-selection-help">Hover or focus to inspect. Click to select.</p>
+            <p className="reward-selection-help">Hover or focus an icon to inspect. Click to select.</p>
             <div className="quest-reward-list">
               {chooseOne.map((itemId, index) => ITEM_TEMPLATES[itemId] && (
                 <QuestRewardItem

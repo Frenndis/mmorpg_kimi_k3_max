@@ -116,11 +116,14 @@ try {
     await shot('04-quest-fixed-reward')
     const fixed = await page.evaluate(() => {
       const dialog = document.querySelector('.dialog-window')?.getBoundingClientRect()
-      const cards = [...document.querySelectorAll('.quest-reward-card')].map((node) => node.getBoundingClientRect().height)
+      const cards = [...document.querySelectorAll('.quest-reward-card')].map((node) => {
+        const rect = node.getBoundingClientRect()
+        return { width: rect.width, height: rect.height, visibleCopy: !!node.querySelector('.quest-reward-copy') && getComputedStyle(node.querySelector('.quest-reward-copy')).display !== 'none' }
+      })
       return { dialog: dialog ? { width: dialog.width, height: dialog.height } : null, cards }
     })
     record(viewport, 'fixedReward', fixed)
-    if (verifyRecovery) check(viewport, 'fixedReward', 'dialog and fixed reward stay compact', fixed.dialog?.width <= 400 && fixed.dialog?.height <= height * .55 + 1 && fixed.cards.every((value) => value <= 64), JSON.stringify(fixed))
+    if (verifyRecovery) check(viewport, 'fixedReward', 'dialog stays compact and fixed reward is icon-only', fixed.dialog?.width <= 400 && fixed.dialog?.height <= height * .55 + 1 && fixed.cards.every((card) => card.width <= 46 && card.height <= 46 && !card.visibleCopy), JSON.stringify(fixed))
 
     await page.evaluate(() => {
       const game = window.__game
@@ -132,11 +135,14 @@ try {
     await page.locator('.choose-one').waitFor({ state: 'visible' })
     await shot('05-quest-choose-one')
     const choose = await page.evaluate(() => ({
-      heights: [...document.querySelectorAll('.choose-one .quest-reward-card')].map((node) => node.getBoundingClientRect().height),
+      tiles: [...document.querySelectorAll('.choose-one .quest-reward-card')].map((node) => {
+        const rect = node.getBoundingClientRect()
+        return { width: rect.width, height: rect.height, visibleCopy: !!node.querySelector('.quest-reward-copy') && getComputedStyle(node.querySelector('.quest-reward-copy')).display !== 'none' }
+      }),
       desktopActionsVisible: [...document.querySelectorAll('.quest-reward-actions')].some((node) => getComputedStyle(node).display !== 'none'),
     }))
     record(viewport, 'chooseOne', choose)
-    if (verifyRecovery) check(viewport, 'chooseOne', 'choose-one cards remain one compact row each', choose.heights.length === 4 && choose.heights.every((value) => value <= 64) && !choose.desktopActionsVisible, JSON.stringify(choose))
+    if (verifyRecovery) check(viewport, 'chooseOne', 'choose-one rewards render as icon-only tiles', choose.tiles.length === 4 && choose.tiles.every((tile) => tile.width <= 46 && tile.height <= 46 && !tile.visibleCopy) && !choose.desktopActionsVisible, JSON.stringify(choose))
 
     await page.evaluate(() => {
       window.__store.setState({ dialog: null, windows: { bags: false, character: true, quests: false, talents: false, help: false, map: false } })

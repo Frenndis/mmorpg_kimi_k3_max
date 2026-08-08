@@ -1,6 +1,6 @@
 import { useId, useRef, useState } from 'react'
 import ItemTooltip from './ItemTooltip.jsx'
-import { equippedForItem, itemIcon, normalizeEquipmentSlot, rarityColor, slotName, statLines } from './util.js'
+import { equippedForItem, itemIcon, normalizeEquipmentSlot, rarityColor, slotName } from './util.js'
 
 export default function QuestRewardItem({
   item,
@@ -18,12 +18,10 @@ export default function QuestRewardItem({
   const cardRef = useRef(null)
   const tooltipId = `quest-reward-${useId().replace(/:/g, '')}`
   const [inspecting, setInspecting] = useState(false)
-  const [pinned, setPinned] = useState(false)
   if (!item) return null
 
   const equipped = equippedForItem(player, item)
   const displaySlot = slotName(normalizeEquipmentSlot(item.slot, item)) || 'Non-equipment'
-  const summary = statLines(item).slice(0, 2).join(' · ') || 'No combat stats'
   const select = () => selectable && onSelect?.(item.id)
   const navigate = (direction) => {
     if (!rewardGroup || typeof document === 'undefined') return
@@ -45,11 +43,12 @@ export default function QuestRewardItem({
       tabIndex={0}
       data-reward-option={selectable ? rewardGroup : undefined}
       onClick={select}
+      onPointerDown={(event) => event.currentTarget.focus()}
       onPointerEnter={(event) => event.pointerType !== 'touch' && setInspecting(true)}
-      onPointerLeave={() => !pinned && setInspecting(false)}
+      onPointerLeave={() => setInspecting(false)}
       onFocus={() => setInspecting(true)}
       onBlur={(event) => {
-        if (!event.currentTarget.contains(event.relatedTarget) && !pinned) setInspecting(false)
+        if (!event.currentTarget.contains(event.relatedTarget)) setInspecting(false)
       }}
       onKeyDown={(event) => {
         if (event.target !== event.currentTarget) return
@@ -66,30 +65,6 @@ export default function QuestRewardItem({
       }}
     >
       <span className="quest-reward-icon" aria-hidden="true">{itemIcon(item)}</span>
-      <span className="quest-reward-copy">
-        <strong style={{ color: rarityColor(item) }}>{item.name}</strong>
-        <span className="quest-reward-meta">{displaySlot} · ilvl {item.ilvl}</span>
-        <span className="quest-reward-summary">{summary}</span>
-      </span>
-      {selected && <span className="reward-selected-label">Selected</span>}
-      <span className="quest-reward-actions">
-        <button
-          type="button"
-          className="reward-info-button"
-          onClick={(event) => {
-            event.stopPropagation()
-            setPinned((open) => !open)
-            setInspecting(true)
-          }}
-          aria-expanded={pinned}
-        >Info</button>
-        {selectable && <button
-          type="button"
-          className="reward-select-button"
-          onClick={(event) => { event.stopPropagation(); select() }}
-          aria-pressed={selected}
-        >{selected ? 'Selected' : 'Select'}</button>}
-      </span>
       {inspecting && <ItemTooltip
         item={item}
         anchor={cardRef}
@@ -97,7 +72,7 @@ export default function QuestRewardItem({
         id={tooltipId}
         questReward={{ equipped, fixed: !selectable, player }}
       />}
-      <span className="sr-only">{selectable ? `${rewardIndex + 1} of ${rewardCount}. Click, Enter, or Space selects.` : 'Fixed quest reward.'}</span>
+      <span className="sr-only">{item.name}. {displaySlot}. {selectable ? `${rewardIndex + 1} of ${rewardCount}. Click, Enter, or Space selects.` : 'Fixed quest reward.'}</span>
     </article>
   )
 }
