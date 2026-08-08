@@ -75,6 +75,16 @@ function makeContext(page, viewport, inputMode = 'mouse') {
   return context
 }
 
+async function assertMinimapStationary(ctx, scenario) {
+  const current = rectFromBox(await ctx.page.locator('.minimap-wrap').boundingBox())
+  if (!ctx.minimapBaseline) ctx.minimapBaseline = current
+  const baseline = ctx.minimapBaseline
+  const stationary = !!current && !!baseline
+    && Math.abs(current.left - baseline.left) <= 1
+    && Math.abs(current.top - baseline.top) <= 1
+  ctx.check(scenario, 'opening the surface does not move the minimap', stationary, JSON.stringify({ baseline, current }), 'major', { baseline, current })
+}
+
 async function runScenario(ctx, name, fn) {
   const before = failures.length
   let thrown = null
@@ -225,6 +235,7 @@ async function assertDialogRail(ctx, scenario) {
   ctx.check(scenario, 'interaction rail has 8px viewport clearance', inside(rail, ctx.viewport), JSON.stringify(rail), 'major', geometry)
   ctx.check(scenario, 'interaction rail does not cover projected player', !characterCollision, JSON.stringify({ rail, character: geometry.character }), 'major', geometry)
   ctx.check(scenario, 'interaction rail does not collide with minimap/actionbar/chat', safeCollision.length === 0, JSON.stringify(safeCollision), 'major', geometry)
+  await assertMinimapStationary(ctx, scenario)
   return geometry
 }
 
@@ -242,7 +253,13 @@ async function assertTooltip(ctx, scenario, item, { fixed = false, equippedText 
     && text.includes(slotName(item.slot)) && expectedStats.some((line) => text.includes(line)), text, 'major', { tooltip: tooltipBox, text })
   ctx.check(scenario, 'tooltip is mounted outside the scrollable dialog body', await tooltip.evaluate((element) => element.parentElement === document.body && !element.closest('.dialog-window .panel-body')), '', 'major', { tooltip: tooltipBox })
   const insideRail = !rail || (tooltipBox.left >= rail.left - 1 && tooltipBox.right <= rail.right + 1 && tooltipBox.top >= rail.top - 1 && tooltipBox.bottom <= rail.bottom + 1)
-  ctx.check(scenario, 'tooltip stays inside rail and viewport with 8px inset', inside(tooltipBox, ctx.viewport) && insideRail, JSON.stringify({ tooltip: tooltipBox, rail }), 'major', { tooltip: tooltipBox, rail })
+  const compact = tooltipBox.width <= 281 && tooltipBox.height <= 321
+  const placementOk = ctx.inputMode === 'touch'
+    ? inside(tooltipBox, ctx.viewport) && compact
+    : inside(tooltipBox, ctx.viewport) && insideRail && compact
+  ctx.check(scenario, ctx.inputMode === 'touch'
+    ? 'touch tooltip is an independent viewport-safe limited sheet'
+    : 'tooltip stays inside rail and viewport with 8px inset', placementOk, JSON.stringify({ tooltip: tooltipBox, rail }), 'major', { tooltip: tooltipBox, rail })
   if (fixed) ctx.check(scenario, 'fixed reward tooltip identifies the fixed receipt', text.includes('Fixed reward'), text, 'major', { tooltip: tooltipBox, text })
   if (equippedText) ctx.check(scenario, 'reward tooltip compares against the expected equipment state', text.includes(equippedText), text, 'major', { tooltip: tooltipBox, text })
   if (noOverlap) ctx.check(scenario, 'valid tooltip placement does not cover active card and Complete', !(intersects(tooltipBox, card) && intersects(tooltipBox, complete)), JSON.stringify({ tooltip: tooltipBox, card, complete }), 'major', { tooltip: tooltipBox, card, complete })
@@ -291,8 +308,11 @@ async function runCharacterSelectAndHud(ctx) {
   await waitForPlaying(page)
   await page.waitForTimeout(250)
   const hud = await panelGeometry(page, ctx.viewport, '.player-frame')
+  ctx.minimapBaseline = rectFromBox(await page.locator('.minimap-wrap').boundingBox())
   ctx.check('mage spawn HUD', 'player frame and action bar mount', await page.locator('.player-frame').count() === 1 && await page.locator('.action-bar').count() === 1, '', 'blocker')
-  ctx.check('mage spawn HUD', 'Mage resource label is visible', /Mana/i.test(await page.locator('.player-frame').innerText()), await page.locator('.player-frame').innerText(), 'major')
+  const playerFrameText = await page.locator('.player-frame').innerText()
+  const redundantPlayerChrome = await page.locator('.player-frame .unit-class, .player-frame .unit-reaction, .player-frame .unit-kind, .player-frame .resource-label').count()
+  ctx.check('mage spawn HUD', 'player frame keeps values inside bars without redundant labels', !/Mana|\bHP\b|Friendly|PLAYER/.test(playerFrameText) && redundantPlayerChrome === 0 && /\d+\/\d+/.test(playerFrameText), playerFrameText, 'major')
   ctx.check('mage spawn HUD', 'spawn HUD has no horizontal overflow', !hud.documentOverflow, JSON.stringify(hud), 'major', hud)
   await ctx.shot('mage-spawn-hud')
   // Chromium's software WebGL path can monopolize the main thread at the
@@ -315,17 +335,17 @@ async function runTargetStates(ctx) {
   })
   await waitVisible(page, '.target-frame')
   await page.waitForTimeout(100)
-  ctx.check('target states', 'hostile target exposes hostile identity', await page.locator('.target-reaction-hostile').count() === 1 && await page.locator('.target-frame [aria-label="Hostile"]').count() === 1, await page.locator('.target-frame').getAttribute('class'), 'major')
+  ctx.check('target states', 'hostile target uses color without a visible reaction label', await page.locator('.target-reaction-hostile').count() === 1 && await page.locator('.target-frame [aria-label="Hostile"]').count() === 0 && !/Hostile/.test(await page.locator('.target-frame').innerText()), await page.locator('.target-frame').getAttribute('class'), 'major')
   await page.evaluate(() => window.__game.setTarget(window.__game.mobs.get(window.__uiTargetFixtures.neutral)))
   await page.waitForTimeout(100)
-  ctx.check('target states', 'neutral target exposes neutral identity', await page.locator('.target-reaction-neutral').count() === 1 && await page.locator('.target-frame [aria-label="Neutral"]').count() === 1, await page.locator('.target-frame').getAttribute('class'), 'major')
+  ctx.check('target states', 'neutral target uses color without a visible reaction label', await page.locator('.target-reaction-neutral').count() === 1 && await page.locator('.target-frame [aria-label="Neutral"]').count() === 0 && !/Neutral/.test(await page.locator('.target-frame').innerText()), await page.locator('.target-frame').getAttribute('class'), 'major')
   await page.evaluate(() => {
     const game = window.__game
     const elite = game.mobs.get(window.__uiTargetFixtures.elite)
     game.setTarget(elite)
   })
   await page.waitForTimeout(60)
-  ctx.check('target states', 'elite target exposes elite marker', await page.locator('.target-frame .unit-elite').count() === 1, '', 'major')
+  ctx.check('target states', 'elite target exposes a compact elite marker', await page.locator('.target-frame .elite-mark').count() === 1, '', 'major')
   await page.evaluate(() => {
     const game = window.__game
     const elite = game.mobs.get(window.__uiTargetFixtures.elite)
@@ -404,14 +424,10 @@ async function runChooseOneRewards(ctx) {
   await cards.nth(1).focus()
   const focusTip = await assertTooltip(ctx, 'choose-one keyboard focus', items[1], { noOverlap: true })
   ctx.check('choose-one reward', 'hover and focus reveal the same reward facts', focusTip.text.includes(items[1].name) && hoverTip.text.includes(items[0].name), '', 'major')
-  const selectedBeforeInfo = await page.locator('.quest-reward-card.selected').count()
-  await bringIntoScrollView(cards.nth(2))
-  await cards.nth(2).getByRole('button', { name: 'Info', exact: true }).click({ force: true })
-  ctx.check('choose-one reward', 'Info opens inspection without mutating chosen', await page.locator('.reward-inline-inspection').count() === 1 && await page.locator('.quest-reward-card.selected').count() === selectedBeforeInfo, '', 'major')
-  await cards.nth(2).getByRole('button', { name: 'Info', exact: true }).click({ force: true })
+  ctx.check('choose-one reward', 'desktop reward cards do not expose touch-only actions', await page.evaluate(() => [...document.querySelectorAll('.quest-reward-actions')].every((element) => getComputedStyle(element).display === 'none')), '', 'major')
   await bringIntoScrollView(cards.nth(1))
-  await cards.nth(1).getByRole('button', { name: 'Select', exact: true }).click({ force: true })
-  ctx.check('choose-one reward', 'Select chooses exactly one option', await page.locator('.quest-reward-card.selected').count() === 1 && await cards.nth(1).evaluate((element) => element.classList.contains('selected')), '', 'major')
+  await cards.nth(1).click({ force: true })
+  ctx.check('choose-one reward', 'click chooses exactly one option', await page.locator('.quest-reward-card.selected').count() === 1 && await cards.nth(1).evaluate((element) => element.classList.contains('selected')), '', 'major')
   ctx.check('choose-one reward', 'Complete enables only after explicit selection', !(await complete.isDisabled()), '', 'major')
   await bringIntoScrollView(cards.nth(0))
   await cards.nth(0).focus()
@@ -439,7 +455,14 @@ async function runFixedRewardAndComparison(ctx) {
   await openRewardDetail(page, 'marshalDain', 'wolfPelts', [6])
   const fixed = page.locator('.quest-reward-card').first()
   const item = ITEM_TEMPLATES.paddedVest
-  ctx.check('fixed reward', 'fixed reward exposes Info without a Select action', await fixed.getByRole('button', { name: 'Info', exact: true }).count() === 1 && await fixed.getByRole('button', { name: 'Select', exact: true }).count() === 0, '', 'major')
+  const fixedBox = rectFromBox(await fixed.boundingBox())
+  const fixedInfoVisible = await fixed.getByRole('button', { name: 'Info', exact: true }).isVisible()
+  const fixedActionsValid = ctx.inputMode === 'touch'
+    ? fixedInfoVisible
+    : await fixed.getByRole('button', { name: 'Select', exact: true }).count() === 0 && !fixedInfoVisible
+  ctx.check('fixed reward', ctx.inputMode === 'touch'
+    ? 'touch fixed reward stays compact with an explicit Info control'
+    : 'desktop fixed reward is a compact row with touch actions hidden', fixedBox.height <= 64 && fixedActionsValid, JSON.stringify(fixedBox), 'major')
   await bringIntoScrollView(fixed)
   await hoverAt(page, fixed)
   await assertTooltip(ctx, 'fixed reward equipped comparison', item, { fixed: true, equippedText: 'Equipped:' })
@@ -467,7 +490,7 @@ async function runTouchReward(ctx) {
   await bringIntoScrollView(card)
   const before = await page.evaluate(() => ({ chosen: window.__game.questState.chiefWhiskerfang?.chosen, bags: window.__game.player.bags.length }))
   await card.getByRole('button', { name: 'Info', exact: true }).click({ force: true })
-  ctx.check('touch reward', 'touch Info opens inline inspection', await card.locator('.reward-inline-inspection').isVisible(), '', 'major')
+  ctx.check('touch reward', 'touch Info opens a separate limited tooltip sheet', await page.locator('.tooltip-layer.item-tooltip:visible').count() === 1 && await card.locator('.reward-inline-inspection').count() === 0, '', 'major')
   await card.getByRole('button', { name: 'Select', exact: true }).click({ force: true })
   const after = await page.evaluate(() => ({ chosen: window.__game.questState.chiefWhiskerfang?.chosen, bags: window.__game.player.bags.length }))
   ctx.check('touch reward', 'touch Select chooses but does not complete or mutate bags', await card.evaluate((element) => element.classList.contains('selected')) && after.chosen === before.chosen && after.bags === before.bags && await page.locator('.dialog-window').count() === 1, JSON.stringify({ before, after }), 'major')
@@ -489,6 +512,7 @@ async function runWindowsAndSidecars(ctx) {
   for (const [key, selector, name] of windows) {
     console.log(`[uicheck] ${ctx.label} window ${name} start`)
     await openWindow(page, key, selector)
+    await assertMinimapStationary(ctx, name)
     await assertGeometry(ctx, name, selector, { selector: name })
     await focusVisibility(ctx, name, selector)
     await ctx.shot(`window-${slug(name)}`)
@@ -498,6 +522,7 @@ async function runWindowsAndSidecars(ctx) {
   await page.evaluate(() => window.__store.setState({ windows: { bags: true, character: true, quests: false, talents: false, help: false, map: false } }))
   await waitVisible(page, '.bags-window')
   await waitVisible(page, '.character-window')
+  await assertMinimapStationary(ctx, 'Character + Bags sidecar')
   const sidecar = await panelGeometry(page, ctx.viewport)
   ctx.check('Character + Bags sidecar', 'Character and Bags coexist as sidecars', await page.locator('.bags-window').isVisible() && await page.locator('.character-window').isVisible(), '', 'major', sidecar)
   ctx.check('Character + Bags sidecar', 'Character/Bags sidecar layout does not overflow', !sidecar.documentOverflow && sidecar.panels.every((rect) => inside(rect, ctx.viewport)), JSON.stringify(sidecar.panels), 'major', sidecar)
@@ -533,6 +558,7 @@ async function runVendorAndLoot(ctx) {
     game.interactNpc('vendorBram')
   })
   await waitVisible(page, '.vendor-window')
+  await assertMinimapStationary(ctx, 'Vendor')
   ctx.check('Vendor', 'Vendor exposes buy stock and sell sidecar', await page.locator('.vendor-row').count() > 0 && await page.locator('.vendor-sell').isVisible(), '', 'major')
   await hoverAt(page, page.locator('.vendor-row').first())
   const vendorTip = page.locator('.tooltip-layer.item-tooltip:visible').last()

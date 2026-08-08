@@ -205,7 +205,8 @@ check('Save round-trip preserves both weapon slots and position', warrior.save.v
   && warrior.save.equipment.ranged === warrior.ranged
   && Array.isArray(warrior.save.position));
 await page.waitForTimeout(300);
-check('Character window has a clear three-slot weapon row', await page.locator('.weapon-row .doll-slot').count() === 3);
+check('Character paper-doll exposes all three canonical weapon slots', await page.locator('.weapon-slots .doll-slot').count() === 3
+  && await page.locator('.character-window .doll-slot').count() === 17);
 check('Character window keeps one 3D canvas', warrior.canvasCount === 1);
 
 if (browserErrors.length) {

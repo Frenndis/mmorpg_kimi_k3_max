@@ -105,19 +105,24 @@ try {
   check('pet exposes following/passive/attacking/reviving semantics', JSON.stringify(fixtures.petStates) === JSON.stringify({ following: 'following', passive: 'passive', attacking: 'attacking', reviving: 'reviving', restored: 'following' }), JSON.stringify(fixtures.petStates));
 
   const frameDom = await page.evaluate(() => ({
-    playerClass: document.querySelector('.player-frame .unit-class')?.textContent || '',
+    playerText: document.querySelector('.player-frame')?.innerText || '',
+    petText: document.querySelector('.pet-frame')?.innerText || '',
     playerAuraTray: !!document.querySelector('.player-frame .aura-tray'),
     attackButton: !!document.querySelector('.pet-command-attack[aria-label="Attack with pet"]'),
     followButton: !!document.querySelector('.pet-command-follow[aria-label="Follow with pet"]'),
     nameplates: document.querySelectorAll('.nameplate').length,
-    npcRole: [...document.querySelectorAll('.nameplate-npc')].some((node) => node.textContent.includes('Quest giver')),
     npcMarker: [...document.querySelectorAll('.nameplate-npc .np-quest-marker')].some((node) => !node.classList.contains('is-hidden')),
     npcHpBars: document.querySelectorAll('.nameplate-npc .np-hp').length,
+    npcOpaqueBoxes: [...document.querySelectorAll('.nameplate-npc')].filter((node) => getComputedStyle(node).backgroundColor !== 'rgba(0, 0, 0, 0)').length,
+    visibleReactions: document.querySelectorAll('.unit-reaction, .np-reaction').length,
+    forbiddenLabels: [...document.querySelectorAll('.player-frame, .pet-frame, .nameplate')].some((node) => /Friendly|Hostile|\bPLAYER\b|\bPET\b|\+/.test(node.innerText)),
   }));
-  check('player frame shows class identity', frameDom.playerClass === 'Ranger', JSON.stringify(frameDom));
-  check('pet commands are accessible icon buttons', frameDom.attackButton && frameDom.followButton, JSON.stringify(frameDom));
+  check('player frame omits redundant class, HP/resource labels, and reaction chrome', !/Ranger|Friendly|PLAYER|\bHP\b|FOCUS|\+/.test(frameDom.playerText), JSON.stringify(frameDom));
+  check('pet frame omits redundant kind/reaction chrome', !/Friendly|\bPET\b|\+/.test(frameDom.petText), JSON.stringify(frameDom));
+  check('pet commands remain accessible compact controls', frameDom.attackButton && frameDom.followButton, JSON.stringify(frameDom));
   check('nameplates are mounted as a stable entity list', frameDom.nameplates > 0, JSON.stringify(frameDom));
-  check('NPC nameplates show role/quest marker without fake HP', frameDom.npcRole && frameDom.npcMarker && frameDom.npcHpBars === 0, JSON.stringify(frameDom));
+  check('NPC nameplates show only clean identity/quest marker without HP or box', frameDom.npcMarker && frameDom.npcHpBars === 0 && frameDom.npcOpaqueBoxes === 0, JSON.stringify(frameDom));
+  check('world/player/pet frames expose no visible reaction labels', frameDom.visibleReactions === 0 && !frameDom.forbiddenLabels, JSON.stringify(frameDom));
 
   await page.evaluate(() => {
     const g = window.__game;
@@ -137,7 +142,7 @@ try {
   });
   await page.waitForTimeout(100);
 
-  for (const [width, height, label] of [[1280, 720, '1280x720'], [1440, 810, '1440x810'], [1920, 1080, '1920x1080'], [3440, 1440, '3440x1440-ultrawide']]) {
+  for (const [width, height, label] of [[1280, 720, '1280x720'], [1366, 768, '1366x768'], [1440, 810, '1440x810'], [1920, 1080, '1920x1080']]) {
     await page.setViewportSize({ width, height });
     await page.waitForTimeout(200);
     await page.screenshot({ path: `${SHOTS}/unit-frames-${label}.png` });
@@ -155,10 +160,19 @@ try {
         framesPresent: !!player && !!pet && !!target,
         frameMapOverlap: intersects(player, minimap) || intersects(pet, minimap) || intersects(target, minimap),
         frameActionOverlap: intersects(player, action) || intersects(pet, action) || intersects(target, action),
+        targetRightOfPlayer: target.left >= player.right && target.top < player.bottom,
+        compactPlayer: player.width <= 280 && player.height <= 72,
+        compactTarget: target.width <= 240 && target.height <= 64,
+        compactPet: pet.width <= 210 && pet.height <= 58 && pet.width < player.width && pet.height < player.height,
+        petControlsCompact: [...document.querySelectorAll('.pet-cmd')].every((button) => {
+          const r = button.getBoundingClientRect(); return r.width <= 28 && r.height <= 28;
+        }),
         nameplateNodes: document.querySelectorAll('.nameplate').length,
       };
     });
     check(`${label} keeps unit frames out of minimap/action safe areas`, layout.framesPresent && !layout.frameMapOverlap && !layout.frameActionOverlap, JSON.stringify(layout));
+    check(`${label} keeps target right of player`, layout.targetRightOfPlayer, JSON.stringify(layout));
+    check(`${label} keeps player/target/pet at MMORPG HUD scale`, layout.compactPlayer && layout.compactTarget && layout.compactPet && layout.petControlsCompact, JSON.stringify(layout));
   }
 
   // With no entity changes, 30 seconds of rAF updates must not rebuild the
