@@ -445,39 +445,62 @@ export class Player {
     this._equipWeaponVisual();
   }
 
-  addToBags(item) {
+  addToBags(item, bags = this.bags) {
+    const incoming = { ...item, count: Number(item?.count) || 1 };
     // Pre-flight capacity check: either the whole item fits or nothing is added
     // (avoids partial inserts that duplicate or give free partial purchases).
-    const stackCap = item.stack || 1;
+    const stackCap = incoming.stack || 1;
     let space = 0;
-    if (item.stack) {
-      for (const b of this.bags) if (b && b.id === item.id) space += b.stack - b.count;
+    if (incoming.stack) {
+      for (const b of bags) if (b && b.id === incoming.id) space += b.stack - b.count;
     }
-    const freeSlots = this.bags.filter((b) => !b).length;
+    const freeSlots = bags.filter((b) => !b).length;
     space += freeSlots * stackCap;
-    if (space < item.count) return false;
+    if (space < incoming.count) return false;
 
     // Stack first.
-    if (item.stack) {
-      for (let i = 0; i < this.bags.length; i++) {
-        const b = this.bags[i];
-        if (b && b.id === item.id && b.count < b.stack) {
-          const move = Math.min(item.count, b.stack - b.count);
+    if (incoming.stack) {
+      for (let i = 0; i < bags.length; i++) {
+        const b = bags[i];
+        if (b && b.id === incoming.id && b.count < b.stack) {
+          const move = Math.min(incoming.count, b.stack - b.count);
           b.count += move;
-          item.count -= move;
-          if (item.count <= 0) return true;
+          incoming.count -= move;
+          if (incoming.count <= 0) return true;
         }
       }
     }
-    while (item.count > 0) {
-      const free = this.bags.indexOf(null);
+    while (incoming.count > 0) {
+      const free = bags.indexOf(null);
       if (free < 0) return false;
-      const stackSize = item.stack ? Math.min(item.count, item.stack) : 1;
-      this.bags[free] = { ...item, count: stackSize };
-      item.count -= stackSize;
-      if (!item.stack) break;
+      const stackSize = incoming.stack ? Math.min(incoming.count, incoming.stack) : 1;
+      bags[free] = { ...incoming, count: stackSize };
+      incoming.count -= stackSize;
+      if (!incoming.stack) break;
     }
     return true;
+  }
+
+  previewBagTransaction(removals = [], additions = []) {
+    const bags = this.bags.map((item) => (item ? { ...item } : null));
+
+    for (const removal of removals) {
+      let remaining = removal.count;
+      for (let i = 0; i < bags.length && remaining > 0; i++) {
+        const item = bags[i];
+        if (!item || item.id !== removal.itemId) continue;
+        const take = Math.min(item.count, remaining);
+        item.count -= take;
+        remaining -= take;
+        if (item.count <= 0) bags[i] = null;
+      }
+      if (remaining > 0) return { ok: false, reason: 'missing_items' };
+    }
+
+    for (const item of additions) {
+      if (!this.addToBags(item, bags)) return { ok: false, reason: 'bags_full' };
+    }
+    return { ok: true, bags };
   }
 
   countItem(itemId) {

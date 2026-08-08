@@ -465,29 +465,50 @@ export class Game {
   }
 
   turnInQuest(qid, chosenItemId) {
-    const st = this.questState[qid];
     const q = QUESTS[qid];
-    if (!st || st.status !== 'active' || !isQuestComplete(st, q)) return;
-    // Consume collected items.
+    if (!q) return { ok: false, reason: 'quest_not_found' };
+    const st = this.questState[qid];
+    if (!st || st.status !== 'active' || !isQuestComplete(st, q)) {
+      return { ok: false, reason: 'not_ready' };
+    }
+
+    const choices = q.rewards?.chooseOne || [];
+    if (choices.length > 0 && !chosenItemId) return { ok: false, reason: 'reward_required' };
+    if ((chosenItemId && !choices.includes(chosenItemId)) || (!choices.length && chosenItemId)) {
+      return { ok: false, reason: 'invalid_reward' };
+    }
+
+    // Build the full transaction before touching bags, progression, money, or XP.
+    const removalCounts = new Map();
     for (const o of q.objectives) {
-      if (o.type === 'collect') this.player.removeItems(o.item, o.count);
+      if (o.type === 'collect') removalCounts.set(o.item, (removalCounts.get(o.item) || 0) + o.count);
     }
-    if (q.grantsItem) this.player.removeItems(q.grantsItem, 1);
+    if (q.grantsItem) removalCounts.set(q.grantsItem, (removalCounts.get(q.grantsItem) || 0) + 1);
+    const removals = [...removalCounts].map(([itemId, count]) => ({ itemId, count }));
+
+    const rewardIds = [...(q.rewards?.items || []), ...(chosenItemId ? [chosenItemId] : [])];
+    if (rewardIds.some((itemId) => !ITEM_TEMPLATES[itemId])) {
+      return { ok: false, reason: 'invalid_reward' };
+    }
+    const rewards = rewardIds.map((itemId) => makeItem(
+      itemId,
+      itemId === 'healthPotion' || itemId === 'manaPotion' ? 2 : 1,
+    ));
+    const money = q.rewards?.money || 0;
+    const xp = q.rewards?.xp || 0;
+    const bagTransaction = this.player.previewBagTransaction(removals, rewards);
+    if (!bagTransaction.ok) {
+      if (bagTransaction.reason === 'bags_full') this.toastOnce('Bags are full', 'error');
+      return bagTransaction;
+    }
+
+    this.player.bags = bagTransaction.bags;
+    this.player.money += money;
+    this.player.gainXp(xp);
     st.status = 'completed';
-    this.player.money += q.rewards.money || 0;
-    for (const itemId of q.rewards.items || []) {
-      const it = makeItem(itemId, itemId === 'healthPotion' || itemId === 'manaPotion' ? 2 : 1);
-      this.player.addToBags(it);
-      this.toastOnce(`Received: ${it.name}`, 'loot');
-    }
-    if (chosenItemId && q.rewards.chooseOne) {
-      const it = makeItem(chosenItemId);
-      this.player.addToBags(it);
-      this.toastOnce(`Received: ${it.name}`, 'loot');
-    }
+    for (const item of rewards) this.toastOnce(`Received: ${item.name}`, 'loot');
     this.audio.play('questComplete');
     this.addChat({ from: null, text: `Quest complete: ${q.name}`, channel: 'quest' });
-    this.player.gainXp(q.rewards.xp);
     if (qid === 'descentAmbush') {
       this.toastOnce('The road down is clear. Rella\'s Camp is your new home away from home.', 'quest');
     }
@@ -496,6 +517,7 @@ export class Game {
     this.updateNpcMarkers();
     this.refreshDialog();
     this.syncStore(true);
+    return { ok: true };
   }
 
   progressKill(tplId) {
