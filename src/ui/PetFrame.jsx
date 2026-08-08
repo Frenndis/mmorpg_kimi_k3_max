@@ -2,7 +2,7 @@
 // Shows the pet's health and the two commands (Attack / Follow).
 import { useStore } from '../state/store.js'
 import { getGame } from '../game/Game.js'
-import { Bar, IconButton, UnitFrame, UnitIdentity } from './primitives.jsx'
+import { Bar, UnitFrame } from './primitives.jsx'
 
 const PET_STATES = {
   following: { label: 'Following', icon: '↝' },
@@ -23,35 +23,34 @@ export default function PetFrame() {
   return (
     <UnitFrame kind="pet" className={`pet-frame pet-state-${stateId}`}>
       <div className="unit-frame-bars pet-frame-bars">
-        <UnitIdentity
-          name={pet.name}
-          level={pet.level}
-          kind="pet"
-          reaction="friendly"
-          status={<span className={`pet-state pet-state-${stateId}`}><span className="pet-state-icon" aria-hidden="true">{state.icon}</span>{state.label}</span>}
-        />
-        <div className="unit-meter"><span className="meter-label">HP</span><Bar kind="hp" value={pet.hp} max={pet.maxHp} text={`${Math.round(pet.hp)}/${Math.round(pet.maxHp)}`} /></div>
+        <div className="pet-heading">
+          <span className="unit-name">{pet.name} <span className="unit-level">Lv {pet.level}</span></span>
+          <span className={`pet-state pet-state-${stateId}`} title={state.label} aria-label={state.label}>{state.icon}</span>
+        </div>
+        <Bar kind="hp" value={pet.hp} max={pet.maxHp} text={`${Math.round(pet.hp)}/${Math.round(pet.maxHp)}`} />
         <div className="pet-commands">
-          <IconButton
+          <button
+            type="button"
             className={`pet-cmd pet-command-attack${attackActive ? ' active' : ''}`}
             onClick={() => game?.petAttack()}
             title="Send your pet at your current target"
-            label="Attack with pet"
+            aria-label="Attack with pet"
             aria-pressed={attackActive}
             disabled={pet.dead}
           >
-            <span className="pet-cmd-icon" aria-hidden="true">⚔</span><span>Attack</span>
-          </IconButton>
-          <IconButton
+            <span aria-hidden="true">⚔</span>
+          </button>
+          <button
+            type="button"
             className={`pet-cmd pet-command-follow${followActive ? ' active' : ''}`}
             onClick={() => game?.petFollow()}
             title="Recall your pet; it stays passive until ordered to attack"
-            label="Follow with pet"
+            aria-label="Follow with pet"
             aria-pressed={followActive}
             disabled={pet.dead}
           >
-            <span className="pet-cmd-icon" aria-hidden="true">↩</span><span>Follow</span>
-          </IconButton>
+            <span aria-hidden="true">↩</span>
+          </button>
         </div>
       </div>
     </UnitFrame>

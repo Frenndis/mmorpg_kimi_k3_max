@@ -128,7 +128,9 @@ export function UnitIdentity({
   name,
   level,
   kind = 'unit',
-  reaction = 'friendly',
+  reaction = null,
+  showReaction = false,
+  showKind = false,
   elite = false,
   classLabel,
   roleLabel,
@@ -136,17 +138,17 @@ export function UnitIdentity({
   nameColor,
   className = '',
 }) {
-  const meta = REACTION_META[reaction] || REACTION_META.friendly
+  const meta = reaction ? REACTION_META[reaction] : null
   const kindLabel = UNIT_KIND_LABELS[kind]
   return (
-    <div className={`unit-identity unit-identity-${reaction} ${className}`}>
-      <span className="unit-reaction" title={meta.label} aria-label={meta.label}>{meta.icon}</span>
+    <div className={`unit-identity${reaction ? ` unit-identity-${reaction}` : ''} ${className}`}>
+      {showReaction && meta && <span className="unit-reaction" title={meta.label} aria-label={meta.label}>{meta.icon}</span>}
       <span className="unit-name" style={nameColor ? { color: nameColor } : undefined}>{name || 'Unknown unit'}</span>
       {elite && <span className="unit-elite" title="Elite" aria-label="Elite">✦</span>}
       {level != null && <span className="unit-level">Lv {level}</span>}
       {classLabel && <span className="unit-class">{classLabel}</span>}
       {roleLabel && <span className="unit-role">{roleLabel}</span>}
-      {kindLabel && <span className="unit-kind">{kindLabel}</span>}
+      {showKind && kindLabel && <span className="unit-kind">{kindLabel}</span>}
       {status && <span className="unit-identity-status">{status}</span>}
     </div>
   )

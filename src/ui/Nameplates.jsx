@@ -1,20 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { getGame } from '../game/Game.js'
 import { CLASSES } from '../game/data/classes.js'
-import { UnitIdentity } from './primitives.jsx'
-
-const REACTION_LABELS = {
-  hostile: { icon: '⚔', label: 'Hostile' },
-  neutral: { icon: '◆', label: 'Neutral' },
-  friendly: { icon: '✚', label: 'Friendly' },
-}
-
-const NPC_ROLES = {
-  quest: 'Quest giver',
-  vendor: 'Vendor',
-  trainer: 'Trainer',
-  innkeeper: 'Innkeeper',
-}
 
 // Nameplate positions and dynamic emphasis are deliberately kept out of
 // React's render loop. React rebuilds only when the entity id set changes;
@@ -86,8 +72,11 @@ export default function Nameplates() {
   return (
     <div className="nameplates" aria-hidden="true">
       {plates.map((p) => {
-        const reaction = REACTION_LABELS[p.reaction] || REACTION_LABELS.friendly
-        const role = NPC_ROLES[p.role] || p.role
+        const nameColor = p.kind === 'player'
+          ? CLASSES[p.cls]?.color || '#d8cfba'
+          : p.kind === 'npc'
+            ? '#c9d2b2'
+            : p.reaction === 'neutral' ? '#d6b96d' : '#e4d7be'
         return (
           <div
             key={p.id}
@@ -97,44 +86,29 @@ export default function Nameplates() {
               else delete rootRefs.current[p.id]
             }}
           >
-            <UnitIdentity
-              name={p.name}
-              level={p.level}
-              kind={p.kind}
-              reaction={p.reaction}
-              elite={p.elite}
-              classLabel={p.kind === 'player' ? CLASSES[p.cls]?.name : undefined}
-              nameColor={p.kind === 'player' ? CLASSES[p.cls]?.color : undefined}
-              roleLabel={p.kind === 'npc' ? role : undefined}
-            />
-            <div className="np-subline">
-              <span className={`np-reaction np-reaction-${p.reaction || 'friendly'}`}>
-                <span aria-hidden="true">{reaction.icon}</span> {reaction.label}
+            <div className="np-heading">
+              <span className="np-name" style={{ color: nameColor }}>
+                {p.elite && <span className="elite-mark">✦ </span>}
+                {p.name}
+                {p.kind === 'mob' && <span className="np-level"> · {p.level}</span>}
               </span>
-              {p.kind === 'mob' && (
-                <>
-                  <span className="np-aggro-indicator" title="Aggro" aria-label="Aggro">!</span>
-                  <div className="np-hp" aria-label="Health">
-                    <div
-                      className="np-hp-fill"
-                      ref={(el) => {
-                        if (el) hpRefs.current[p.id] = el
-                        else delete hpRefs.current[p.id]
-                      }}
-                    />
-                  </div>
-                </>
-              )}
-              {p.kind === 'npc' && (
-                <span
-                  className="np-quest-marker is-hidden"
-                  ref={(el) => {
-                    if (el) markerRefs.current[p.id] = el
-                    else delete markerRefs.current[p.id]
-                  }}
-                />
-              )}
+              {p.kind === 'npc' && <span
+                className="np-quest-marker is-hidden"
+                ref={(el) => {
+                  if (el) markerRefs.current[p.id] = el
+                  else delete markerRefs.current[p.id]
+                }}
+              />}
             </div>
+            {p.kind === 'mob' && <div className="np-hp" aria-label="Health">
+              <div
+                className="np-hp-fill"
+                ref={(el) => {
+                  if (el) hpRefs.current[p.id] = el
+                  else delete hpRefs.current[p.id]
+                }}
+              />
+            </div>}
           </div>
         )
       })}

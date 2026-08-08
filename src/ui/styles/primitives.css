@@ -117,7 +117,7 @@
   background: linear-gradient(180deg, color-mix(in srgb, var(--color-metal-700) 70%, transparent), transparent);
 }
 .window-title,
-.panel-title { color: var(--color-amber-300); font-size: var(--font-size-lg); }
+.panel-title { color: var(--color-amber-300); font: var(--font-size-lg)/1.2 var(--font-display); }
 .icon-button {
   display: inline-grid;
   place-items: center;
