@@ -18,12 +18,11 @@ import { NPCS, QUESTS, questsForNpc, isQuestComplete, freshQuestState } from './
 import { SPELLS, TALENTS, xpToNext, spellsKnownAt } from './data/classes.js';
 import { ITEM_TEMPLATES, makeItem } from './data/items.js';
 import { generateSpawnAnchors } from './data/spawnPositions.js';
+import { LEGACY_SAVE_KEYS, SAVE_KEY, migrateSave } from './save/migrateSave.js';
 import { useStore } from '../state/store.js';
 
 const INTERACT_RANGE = 4;
 const DEPEN_PASSES = 3;   // depenetration sweeps per move (a corner needs more than one)
-const SAVE_KEY = 'emberfall_save_v3';
-const LEGACY_SAVE_KEYS = ['emberfall_save_v2', 'emberfall_save_v1'];
 const WS_URL = `ws://${location.hostname}:8791`;
 const RELLA_RESPAWN = [NPCS.captainRella.pos[0], NPCS.captainRella.pos[2]];
 const ZONE_NAMES = {
@@ -201,6 +200,10 @@ export class Game {
 
   startAutoAttack() {
     if (!this.isLiveHostileTarget()) {
+      this.autoAttack = false;
+      return false;
+    }
+    if (!this.player.autoAttackWeapon()) {
       this.autoAttack = false;
       return false;
     }
@@ -462,29 +465,50 @@ export class Game {
   }
 
   turnInQuest(qid, chosenItemId) {
-    const st = this.questState[qid];
     const q = QUESTS[qid];
-    if (!st || st.status !== 'active' || !isQuestComplete(st, q)) return;
-    // Consume collected items.
+    if (!q) return { ok: false, reason: 'quest_not_found' };
+    const st = this.questState[qid];
+    if (!st || st.status !== 'active' || !isQuestComplete(st, q)) {
+      return { ok: false, reason: 'not_ready' };
+    }
+
+    const choices = q.rewards?.chooseOne || [];
+    if (choices.length > 0 && !chosenItemId) return { ok: false, reason: 'reward_required' };
+    if ((chosenItemId && !choices.includes(chosenItemId)) || (!choices.length && chosenItemId)) {
+      return { ok: false, reason: 'invalid_reward' };
+    }
+
+    // Build the full transaction before touching bags, progression, money, or XP.
+    const removalCounts = new Map();
     for (const o of q.objectives) {
-      if (o.type === 'collect') this.player.removeItems(o.item, o.count);
+      if (o.type === 'collect') removalCounts.set(o.item, (removalCounts.get(o.item) || 0) + o.count);
     }
-    if (q.grantsItem) this.player.removeItems(q.grantsItem, 1);
+    if (q.grantsItem) removalCounts.set(q.grantsItem, (removalCounts.get(q.grantsItem) || 0) + 1);
+    const removals = [...removalCounts].map(([itemId, count]) => ({ itemId, count }));
+
+    const rewardIds = [...(q.rewards?.items || []), ...(chosenItemId ? [chosenItemId] : [])];
+    if (rewardIds.some((itemId) => !ITEM_TEMPLATES[itemId])) {
+      return { ok: false, reason: 'invalid_reward' };
+    }
+    const rewards = rewardIds.map((itemId) => makeItem(
+      itemId,
+      itemId === 'healthPotion' || itemId === 'manaPotion' ? 2 : 1,
+    ));
+    const money = q.rewards?.money || 0;
+    const xp = q.rewards?.xp || 0;
+    const bagTransaction = this.player.previewBagTransaction(removals, rewards);
+    if (!bagTransaction.ok) {
+      if (bagTransaction.reason === 'bags_full') this.toastOnce('Bags are full', 'error');
+      return bagTransaction;
+    }
+
+    this.player.bags = bagTransaction.bags;
+    this.player.money += money;
+    this.player.gainXp(xp);
     st.status = 'completed';
-    this.player.money += q.rewards.money || 0;
-    for (const itemId of q.rewards.items || []) {
-      const it = makeItem(itemId, itemId === 'healthPotion' || itemId === 'manaPotion' ? 2 : 1);
-      this.player.addToBags(it);
-      this.toastOnce(`Received: ${it.name}`, 'loot');
-    }
-    if (chosenItemId && q.rewards.chooseOne) {
-      const it = makeItem(chosenItemId);
-      this.player.addToBags(it);
-      this.toastOnce(`Received: ${it.name}`, 'loot');
-    }
+    for (const item of rewards) this.toastOnce(`Received: ${item.name}`, 'loot');
     this.audio.play('questComplete');
     this.addChat({ from: null, text: `Quest complete: ${q.name}`, channel: 'quest' });
-    this.player.gainXp(q.rewards.xp);
     if (qid === 'descentAmbush') {
       this.toastOnce('The road down is clear. Rella\'s Camp is your new home away from home.', 'quest');
     }
@@ -493,6 +517,7 @@ export class Game {
     this.updateNpcMarkers();
     this.refreshDialog();
     this.syncStore(true);
+    return { ok: true };
   }
 
   progressKill(tplId) {
@@ -858,12 +883,13 @@ export class Game {
     const bags = [];
     p.bags.forEach((b, i) => { if (b) bags.push({ i, id: b.id, count: b.count }); });
     return {
-      v: 2,
+      v: 3,
       name: p.name, cls: p.cls, level: p.level, xp: p.xp, money: p.money,
       talentPoints: p.talentPoints, talents: [...p.talents],
       actionBar: [...p.actionBar],
       equipment, bags,
       questState: JSON.parse(JSON.stringify(this.questState)),
+      position: [p.pos.x, p.pos.z],
       respawnPoint: [...(this.respawnPoint || [0, 10])],
     };
   }
@@ -874,55 +900,62 @@ export class Game {
   }
 
   static loadSave() {
-    try {
-      const current = localStorage.getItem(SAVE_KEY);
-      if (current) return JSON.parse(current);
-      for (const key of LEGACY_SAVE_KEYS) {
+    for (const key of [SAVE_KEY, ...LEGACY_SAVE_KEYS]) {
+      try {
         const raw = localStorage.getItem(key);
         if (!raw) continue;
-        const parsed = JSON.parse(raw);
-        localStorage.setItem(SAVE_KEY, JSON.stringify(parsed));
-        return parsed;
-      }
-      return null;
-    } catch { return null; }
+        const migrated = migrateSave(JSON.parse(raw));
+        if (!migrated) continue;
+        if (key !== SAVE_KEY) localStorage.setItem(SAVE_KEY, JSON.stringify(migrated));
+        return migrated;
+      } catch { /* Ignore one malformed key and try the next supported schema. */ }
+    }
+    return null;
   }
 
   applySave(save) {
     const p = this.player;
-    p.level = save.level || 1;
-    p.xp = save.xp || 0;
-    p.money = save.money ?? p.money;
-    p.talentPoints = save.talentPoints || 0;
-    p.talents = save.talents || [];
+    const migrated = migrateSave(save) || {};
+    p.level = migrated.level || 1;
+    p.xp = migrated.xp || 0;
+    p.money = migrated.money ?? p.money;
+    p.talentPoints = migrated.talentPoints || 0;
+    p.talents = migrated.talents || [];
     p.recalcStats();
     p.hp = p.maxHp;
     if (p.classDef.resource !== 'rage') p.resource = p.maxResource;
     p.spells = spellsKnownAt(p.cls, p.level).map((s) => s.id);
-    if (Array.isArray(save.actionBar) && save.actionBar.length === 10) {
-      p.actionBar = save.actionBar.map((id) => (id && p.spells.includes(id) ? id : null));
+    if (Array.isArray(migrated.actionBar) && migrated.actionBar.length === 10) {
+      p.actionBar = migrated.actionBar.map((id) => (id && p.spells.includes(id) ? id : null));
       for (const id of p.spells) if (!p.actionBar.includes(id)) {
         const free = p.actionBar.indexOf(null);
         if (free >= 0) p.actionBar[free] = id;
       }
     }
-    for (const [slot, id] of Object.entries(save.equipment || {})) {
+    for (const [slot, id] of Object.entries(migrated.equipment || {})) {
       if (ITEM_TEMPLATES[id]) p.equipment[slot] = makeItem(id);
     }
-    for (const b of save.bags || []) {
+    for (const b of migrated.bags || []) {
       if (ITEM_TEMPLATES[b.id] && b.i >= 0 && b.i < p.bags.length) {
         p.bags[b.i] = makeItem(b.id, b.count || 1);
       }
     }
     p.recalcStats();
     p._equipWeaponVisual();
-    this.questState = save.questState || {};
-    if (Array.isArray(save.respawnPoint)) {
+    this.questState = migrated.questState || {};
+    if (Array.isArray(migrated.position) && migrated.position.length >= 2) {
+      const x = Number(migrated.position[0]);
+      const z = Number(migrated.position.length >= 3 ? migrated.position[2] : migrated.position[1]);
+      if (Number.isFinite(x) && Number.isFinite(z)) {
+        p.group.position.set(x, this.world.groundHeight(x, z), z);
+      }
+    }
+    if (Array.isArray(migrated.respawnPoint)) {
       // The prior plateau placed Rella at (0,-310). Preserve the player's
       // earned bind while migrating that checkpoint to the expanded world.
-      this.respawnPoint = Math.hypot(save.respawnPoint[0], save.respawnPoint[1] + 310) < 1
+      this.respawnPoint = Math.hypot(migrated.respawnPoint[0], migrated.respawnPoint[1] + 310) < 1
         ? [...RELLA_RESPAWN]
-        : save.respawnPoint;
+        : migrated.respawnPoint;
     }
     this.refreshQuestUI();
     this.updateNpcMarkers();
@@ -947,7 +980,7 @@ export class Game {
         attackDamage: this.pet.attackDamage, armor: this.pet.armor, crit: this.pet.crit,
         cadence: this.pet.cadence,
         stats: { ...this.pet.stats },
-        dead: this.pet.dead, passive: this.pet.passive,
+        dead: this.pet.dead, passive: this.pet.passive, petState: this.pet.petState,
       } : null,
       player: {
         name: p.name, cls: p.cls, classDef: { name: p.classDef.name, color: p.classDef.color, resource: p.classDef.resource },
@@ -976,13 +1009,18 @@ export class Game {
   syncTarget() {
     const t = this.target;
     if (!t) { useStore.setState({ target: null }); return; }
+    const kind = t.tpl ? 'mob' : t.def ? 'npc' : 'player';
+    const reaction = kind === 'mob' ? (t.tpl.neutral ? 'neutral' : 'hostile') : 'friendly';
+    const hp = Number.isFinite(t.hp) ? Math.round(t.hp) : null;
+    const maxHp = Number.isFinite(t.maxHp) && t.maxHp > 0 ? t.maxHp : null;
+    const hpPct = hp != null && maxHp != null ? Math.max(0, Math.min(1, hp / maxHp)) : null;
     useStore.setState({
       target: {
-        id: t.id, name: t.name || t.tpl?.name,
+        kind, id: t.id, name: t.name || t.tpl?.name,
         level: t.tpl?.level ?? this.player.level,
-        hp: t.hp !== undefined ? Math.round(t.hp) : null,
-        maxHp: t.maxHp ?? null,
-        hostile: !!t.hostile, elite: !!t.elite, dead: !!t.dead,
+        hp, maxHp, hpPct,
+        hostile: !!t.hostile, reaction, elite: !!t.elite, dead: !!t.dead,
+        lockable: kind === 'mob' && this.isLiveHostileTarget(t),
         cls: t.cls,
       },
     });
@@ -1106,15 +1144,21 @@ export class Game {
       const targeted = this.target === mob;
       push(`m${mob.id}`, mob.pos, mob.height, {
         name: mob.tpl.name, level: mob.tpl.level, kind: 'mob',
-        hp: mob.hp / mob.maxHp, elite: mob.elite, targeted,
+        hpPct: mob.hp / mob.maxHp, reaction: mob.tpl.neutral ? 'neutral' : 'hostile',
+        elite: mob.elite, targeted,
         aggro: mob.aggroed,
       });
     }
     for (const npc of this.npcs.values()) {
-      push(`n${npc.id}`, npc.pos, npc.model.height, { name: npc.name, kind: 'npc', targeted: this.target === npc });
+      push(`n${npc.id}`, npc.pos, npc.model.height, {
+        name: npc.name, kind: 'npc', reaction: 'friendly', role: npc.def.role,
+        questMarker: npc.markerState, targeted: this.target === npc,
+      });
     }
     for (const rp of this.remotePlayers.values()) {
-      push(`p${rp.id}`, rp.pos, rp.height, { name: rp.name, kind: 'player', targeted: this.target === rp, cls: rp.cls });
+      push(`p${rp.id}`, rp.pos, rp.height, {
+        name: rp.name, kind: 'player', reaction: 'friendly', targeted: this.target === rp, cls: rp.cls,
+      });
     }
     return out;
   }

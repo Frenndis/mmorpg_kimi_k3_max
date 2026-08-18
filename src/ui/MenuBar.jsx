@@ -1,5 +1,4 @@
 import { useStore } from '../state/store.js'
-
 const BUTTONS = [
   ['character', 'Character', 'C'],
   ['talents', 'Talents', 'N'],
@@ -17,20 +16,20 @@ export default function MenuBar() {
 
   return (
     <div className="menu-bar">
-      <span
-        className={`realm-dot ${connected ? 'online' : 'offline'}`}
-        title={connected ? 'Connected to the realm' : 'Playing solo (realm offline)'}
-      />
-      <span className="realm-count" title="Players online">{playerCount}</span>
+      <span className="realm-status" role="status" aria-label={connected ? `Realm online, ${playerCount} players` : 'Realm offline, playing solo'} title={connected ? 'Connected to the realm' : 'Playing solo (realm offline)'}>
+        <span className={`realm-dot ${connected ? 'online' : 'offline'}`} />
+        <span className="realm-count">{playerCount}</span>
+      </span>
       {BUTTONS.map(([key, label, bind]) => (
         <button
           type="button"
           key={key}
           className={`menu-button ${windows[key] ? 'active' : ''}`}
           title={`${label} (${bind})`}
+          aria-pressed={!!windows[key]}
           onClick={() => toggleWindow(key)}
         >
-          {label}
+          <span className="menu-label">{label}</span>
         </button>
       ))}
     </div>

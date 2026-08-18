@@ -1,9 +1,8 @@
 import { useState } from 'react'
 import { useStore } from '../state/store.js'
 import { getGame } from '../game/Game.js'
-import { Panel, Money } from './primitives.jsx'
+import { ItemSlot, Panel, Money, SectionLabel } from './primitives.jsx'
 import ItemTooltip from './ItemTooltip.jsx'
-import { itemIcon, rarityColor } from './util.js'
 
 export default function Bags() {
   const open = useStore((s) => s.windows.bags)
@@ -16,31 +15,29 @@ export default function Bags() {
   return (
     <>
       <Panel title="Bags" className="bags-window" onClose={() => closeWindow('bags')}>
-        <div className="bags-grid">
+        <SectionLabel className="bags-section-label">Inventory · 16 slots</SectionLabel>
+        <div className="bags-grid" aria-label="Inventory slots">
           {(player.bags || []).map((item, i) => (
-            <button
+            <ItemSlot
+              as="button"
               type="button"
               key={i}
+              item={item}
+              count={item?.count}
               className="bag-slot"
-              style={item ? { borderColor: rarityColor(item) } : undefined}
+              aria-label={item ? `${item.name}${item.count > 1 ? `, ${item.count} items` : ''}. Click to equip or use` : `Empty bag slot ${i + 1}`}
               onClick={() => {
                 if (!item || !game) return
                 game.player.useItem(i)
                 game.syncStore(true)
                 setTip(null)
               }}
-              onMouseMove={(e) =>
-                item && setTip({ item, x: e.clientX, y: e.clientY, hint: 'Click to equip/use' })
-              }
-              onMouseLeave={() => setTip(null)}
-            >
-              {item && (
-                <>
-                  <span className="bag-icon">{itemIcon(item)}</span>
-                  {item.count > 1 && <span className="bag-count">{item.count}</span>}
-                </>
-              )}
-            </button>
+              onPointerEnter={(e) => e.pointerType !== 'touch' && item && setTip({ item, anchor: e.currentTarget, hint: 'Click to equip/use' })}
+              onPointerLeave={() => setTip(null)}
+              onFocus={(e) => item && setTip({ item, anchor: e.currentTarget, hint: 'Click to equip/use' })}
+              onBlur={() => setTip(null)}
+              aria-describedby={item && tip?.item === item ? 'item-tooltip' : undefined}
+            />
           ))}
         </div>
         <div className="bags-footer">

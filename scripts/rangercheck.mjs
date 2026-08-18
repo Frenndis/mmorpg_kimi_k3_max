@@ -52,6 +52,10 @@ await page.waitForTimeout(6000);
 const setup = await page.evaluate((spellIds) => {
   const g = window.__game;
   const p = g.player;
+  // Range/source assertions should not randomly fail on the hit-table miss
+  // band. Keep the production combat RNG intact and only stabilize this page.
+  window.__rangerCheckOriginalRandom = Math.random;
+  Math.random = () => 0.5;
   p.level = 4;
   p.spells = [...new Set([...p.spells, ...spellIds])];
   p.resource = p.maxResource;
@@ -200,6 +204,9 @@ console.log(`\nconsole errors: ${consoleErrors.length ? consoleErrors.slice(0, 1
 console.log(`\n== RESULT: ${failures.length ? 'FAILED' : 'PASSED'} ==`);
 if (failures.length) console.error('FAILURES:', failures.join(' | '));
 
+await page.evaluate(() => {
+  if (window.__rangerCheckOriginalRandom) Math.random = window.__rangerCheckOriginalRandom;
+});
 await browser.close();
 cleanup();
 process.exit(failures.length ? 1 : 0);

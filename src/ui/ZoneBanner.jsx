@@ -6,7 +6,7 @@ export default function ZoneBanner() {
   if (!zoneName || !zoneToast) return null
   // Keyed by zoneToast so each zone change re-triggers the CSS animation.
   return (
-    <div className="zone-banner" key={zoneToast}>
+    <div className="zone-banner" key={zoneToast} role="status" aria-live="polite">
       {zoneName}
     </div>
   )

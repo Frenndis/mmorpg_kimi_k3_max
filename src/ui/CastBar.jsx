@@ -46,7 +46,7 @@ export default function CastBar() {
   if (!casting && !interrupted) return null
   const spell = casting || lastCasting.current
   return (
-    <div className="cast-bar">
+    <div className="cast-bar" role="status" aria-live="polite" aria-label={interrupted ? `${spell.name} interrupted` : `${spell.name} casting`}>
       <span className="cast-icon">{spell.icon}</span>
       <div className="cast-body">
         <div className="cast-name">{spell.name}</div>

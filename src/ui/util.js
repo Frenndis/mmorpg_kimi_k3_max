@@ -62,12 +62,31 @@ const STAT_NAMES = {
 }
 
 const SLOT_NAMES = {
-  head: 'Head', chest: 'Chest', legs: 'Legs', feet: 'Feet',
-  weapon: 'Weapon', offhand: 'Off Hand', trinket: 'Trinket',
+  head: 'Head', neck: 'Neck', shoulders: 'Shoulders', back: 'Back',
+  chest: 'Chest', wrists: 'Wrists', hands: 'Hands', waist: 'Waist',
+  legs: 'Legs', feet: 'Feet', ring1: 'Ring 1', ring2: 'Ring 2',
+  trinket1: 'Trinket 1', trinket2: 'Trinket 2', mainHand: 'Main Hand',
+  offHand: 'Off Hand', ranged: 'Ranged',
 }
 
 export function slotName(slot) {
   return SLOT_NAMES[slot] || null
+}
+
+// Equipment is canonical in Player, but presentation may receive an older
+// item instance while a save is being migrated. Keep comparisons and labels
+// on the same canonical vocabulary without changing the simulation payload.
+export function normalizeEquipmentSlot(slot, item = null) {
+  if (slot === 'weapon') return item?.ranged || item?.slot === 'ranged' ? 'ranged' : 'mainHand'
+  if (slot === 'offhand') return 'offHand'
+  if (slot === 'trinket') return 'trinket1'
+  return slot
+}
+
+export function equippedForItem(player, item) {
+  if (!player || !item) return null
+  const slot = normalizeEquipmentSlot(item.slot, item)
+  return player.equipment?.[slot] || null
 }
 
 // Tooltip stat lines for an item instance/template.
@@ -87,4 +106,26 @@ export function statLines(item) {
     if (c.mana) lines.push(`Use: Instantly restores ${c.mana} mana.`)
   }
   return lines
+}
+
+// Quest reward comparison lines stay presentation-only. The simulation keeps
+// the item/equipment truth; this helper only gives the player a signed delta
+// with the stat name beside it.
+export function statDeltaLines(candidate, equipped) {
+  if (!candidate) return []
+  const candidateStats = candidate.stats || {}
+  const equippedStats = equipped?.stats || {}
+  const keys = [
+    ['dmg', 'Damage'], ['speed', 'Speed'], ['armor', 'Armor'],
+    ['str', 'Strength'], ['agi', 'Agility'], ['int', 'Intellect'],
+    ['sta', 'Stamina'], ['spi', 'Spirit'],
+  ]
+  return keys
+    .map(([key, label]) => {
+      const value = Number(candidateStats[key] || 0) - Number(equippedStats[key] || 0)
+      if (!value) return null
+      const amount = key === 'speed' ? value.toFixed(1) : String(value)
+      return { key, label, amount: `${value > 0 ? '+' : ''}${amount}`, positive: value > 0 }
+    })
+    .filter(Boolean)
 }

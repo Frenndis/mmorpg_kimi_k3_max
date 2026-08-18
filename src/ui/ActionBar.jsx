@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useStore } from '../state/store.js'
 import { getGame } from '../game/Game.js'
 import { SPELLS } from '../game/data/classes.js'
+import { Keycap, Slot, TooltipLayer } from './primitives.jsx'
 
 const KEYBINDS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '0']
 const GCD_MS = 1500
@@ -10,7 +11,7 @@ const GCD_MS = 1500
 // damage/heal numbers computed from the player's CURRENT stats.
 // Rendered INSIDE the hovered slot (position:absolute above it) — a fixed
 // position would resolve against .hud-bottom-center's transform, not the viewport.
-function SpellTooltip({ spell, player, game }) {
+function SpellTooltip({ spell, player, game, anchor }) {
   const p = game?.player
   const cost = p ? p.spellCost(spell) : spell.cost || 0
   const castTime = p ? p.spellCastTime(spell) : spell.castTime || 0
@@ -42,7 +43,7 @@ function SpellTooltip({ spell, player, game }) {
   if (spell.buff) lines.push(`-${Math.round((1 - spell.buff.mult) * 100)}% damage taken for ${spell.buff.duration}s`)
 
   return (
-    <div className="spell-tooltip">
+    <TooltipLayer anchor={anchor} placement="top" id="spell-tooltip" className="spell-tooltip">
       <div className="spell-tt-head">
         <span className="spell-tt-icon">{spell.icon}</span>
         <span className="spell-tt-name">{spell.name}</span>
@@ -55,7 +56,7 @@ function SpellTooltip({ spell, player, game }) {
       </div>
       {lines.map((l, i) => <div key={i} className="spell-tt-effect">{l}</div>)}
       <div className="spell-tt-desc">{spell.desc}</div>
-    </div>
+    </TooltipLayer>
   )
 }
 
@@ -64,7 +65,7 @@ export default function ActionBar() {
   const cooldowns = useStore((s) => s.cooldowns)
   const gcdUntil = useStore((s) => s.gcdUntil)
   const [now, setNow] = useState(() => performance.now())
-  const [tip, setTip] = useState(null) // spell object currently hovered
+  const [tip, setTip] = useState(null) // { spell, anchor } currently hovered
   const wasActive = useRef(false)
 
   // Tick ~10Hz while any cooldown/GCD is active so sweeps animate. Also fire
@@ -106,22 +107,27 @@ export default function ActionBar() {
           noResource ? 'no-resource' : '',
         ].join(' ')
         return (
-          <button
+          <Slot
+            as="button"
             type="button"
             key={i}
             className={cls}
-            onMouseEnter={() => spell && known && setTip(spell)}
+            onMouseEnter={(e) => spell && known && setTip({ spell, anchor: e.currentTarget })}
             onMouseLeave={() => setTip(null)}
+            onFocus={(e) => spell && known && setTip({ spell, anchor: e.currentTarget })}
+            onBlur={() => setTip(null)}
+            aria-label={spell ? `${spell.name}, key ${KEYBINDS[i]}${noResource ? ', insufficient resource' : ''}` : `Empty action slot ${KEYBINDS[i]}`}
+            aria-describedby={tip?.spell === spell ? 'spell-tooltip' : undefined}
             onClick={() => {
               if (spellId && known) game?.castSlot(i)
             }}
           >
-            <span className="slot-key">{KEYBINDS[i]}</span>
+            <Keycap className="slot-key">{KEYBINDS[i]}</Keycap>
             {spell && <span className="slot-icon">{spell.icon}</span>}
             {onCd && (
               <span
                 className="cd-overlay"
-                style={{ background: `conic-gradient(rgba(0,0,0,0.78) ${cdPct}%, transparent ${cdPct}%)` }}
+                style={{ background: `conic-gradient(color-mix(in srgb, var(--color-charcoal-950) 78%, transparent) ${cdPct}%, transparent ${cdPct}%)` }}
               >
                 <span className="cd-text">{cdSecs}</span>
               </span>
@@ -129,14 +135,14 @@ export default function ActionBar() {
             {showGcd && (
               <span
                 className="gcd-overlay"
-                style={{ background: `conic-gradient(rgba(10,10,18,0.75) ${gcdPct}%, transparent ${gcdPct}%)` }}
+                style={{ background: `conic-gradient(color-mix(in srgb, var(--color-charcoal-950) 75%, transparent) ${gcdPct}%, transparent ${gcdPct}%)` }}
               />
             )}
-            {tip && tip === spell && <SpellTooltip spell={spell} player={player} game={game} />}
-          </button>
+            {tip?.spell === spell && <SpellTooltip spell={spell} player={player} game={game} anchor={tip.anchor} />}
+          </Slot>
         )
       })}
-      <div className={`autoattack-flag ${game?.autoAttack ? 'on' : ''}`} title="Auto-attack (F)">
+      <div className={`autoattack-flag ${game?.autoAttack ? 'on' : ''}`} title="Auto-attack (F)" role="status" aria-label={`Auto-attack ${game?.autoAttack ? 'active' : 'inactive'}`}>
         F
       </div>
     </div>

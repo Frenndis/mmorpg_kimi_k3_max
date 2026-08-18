@@ -1,5 +1,5 @@
 import { useStore } from '../state/store.js'
-import { Panel } from './primitives.jsx'
+import { Keycap, Panel, SectionLabel } from './primitives.jsx'
 
 const CONTROLS = [
   ['W / S', 'Move forward / backpedal'],
@@ -32,9 +32,10 @@ export default function HelpWindow() {
   if (!open) return null
   return (
     <Panel title="Help — Controls" className="help-window" onClose={() => closeWindow('help')}>
+      <SectionLabel className="help-section-label">Field controls</SectionLabel>
       {CONTROLS.map(([key, desc]) => (
         <div className="help-row" key={key}>
-          <span className="help-key">{key}</span>
+          <Keycap className="help-key">{key}</Keycap>
           <span className="help-desc">{desc}</span>
         </div>
       ))}

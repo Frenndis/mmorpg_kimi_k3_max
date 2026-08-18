@@ -1,0 +1,91 @@
+/* Emberline responsive layer. Existing selectors are intentionally retained during migration. */
+
+@media (max-width: 900px) {
+  .world-map-layout { grid-template-columns: 205px minmax(290px, 1fr); }
+  .world-map-sidebar-right { display: none; }
+}
+@media (max-width: 650px) {
+  .world-map { width: 96vw; height: 94vh; }
+  .world-map-layout { grid-template-columns: 1fr; padding: 11px; }
+  .world-map-sidebar-left { display: none; }
+  .world-map-heading > span:last-child, .world-map-kicker, .world-map-header-rule { display: none; }
+  .world-map-heading { min-width: 0; }
+  .world-map-heading h2 { font-size: 20px; }
+  .world-map-header { min-height: 60px; padding: 0 15px; }
+  .world-map-seal { width: 35px; height: 35px; flex-basis: 35px; font-size: 19px; }
+  .world-map-footer span:last-child { display: none; }
+}
+
+/* The calibrated rail values are explicit so the acceptance viewports do not
+   accumulate rounding drift from a fluid 30vw column. */
+.dialog-window {
+  right: 16px;
+  top: 96px;
+  bottom: 76px;
+}
+@media (min-width: 1366px) {
+  :root { --interaction-rail-width: 352px; --interaction-rail-top: 100px; --interaction-rail-bottom: 80px; }
+  .dialog-window { top: 100px; bottom: 80px; }
+}
+@media (min-width: 1440px) {
+  :root { --interaction-rail-width: 368px; --interaction-rail-top: 108px; --interaction-rail-bottom: 82px; }
+  .dialog-window { top: 108px; bottom: 82px; }
+}
+@media (min-width: 1920px) {
+  :root { --interaction-rail-width: 400px; --interaction-rail-top: 120px; --interaction-rail-bottom: 108px; }
+  .dialog-window { right: 2vw; top: 120px; bottom: 108px; }
+}
+@media (min-width: 2560px) {
+  :root { --interaction-rail-width: 420px; --interaction-rail-top: 144px; --interaction-rail-bottom: 120px; }
+  .dialog-window { top: 144px; bottom: 120px; }
+}
+@media (min-width: 5120px) {
+  :root { --interaction-rail-width: 440px; }
+}
+
+@media (max-width: 1023px) {
+  .dialog-window {
+    left: max(8px, env(safe-area-inset-left));
+    right: max(8px, env(safe-area-inset-right));
+    top: auto;
+    bottom: max(8px, env(safe-area-inset-bottom));
+    width: auto;
+    max-width: none;
+    max-height: min(42vh, 360px);
+  }
+  .dialog-window .panel-body { max-height: calc(min(42vh, 360px) - 44px); }
+  .hud-safe-shell { width: calc(100% - 16px); }
+  .hud-top-left { max-width: 34vw; flex-wrap: wrap; }
+  .action-bar { max-width: calc(100vw - 16px); overflow-x: auto; padding-bottom: 2px; }
+}
+@media (min-width: 901px) and (max-width: 1023px) {
+  .dialog-window { left: max(12px, env(safe-area-inset-left)); right: max(12px, env(safe-area-inset-right)); }
+}
+@media (max-width: 650px) {
+  .hud-top-left { max-width: calc(100vw - 16px); flex-direction: column; }
+  .hud-bottom-center { max-width: calc(100vw - 16px); }
+  .xp-bar { width: min(460px, calc(100vw - 16px)); }
+  .chat-box { width: min(360px, calc(100vw - 16px)); }
+  .menu-bar { right: 0; bottom: 0; max-width: 100%; overflow-x: auto; }
+  .cs-inner { width: calc(100vw - 16px); padding: var(--space-3); }
+  .cs-panel { padding: var(--space-3); }
+  .cs-classes { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-2); }
+  .cs-title { font-size: clamp(36px, 11vw, 54px); letter-spacing: .14em; }
+  .cs-class-card { padding: var(--space-2); }
+  .cs-class-desc { min-height: 66px; }
+  .menu-label { display: none; }
+  .menu-button { padding: var(--space-1); }
+}
+
+@media (min-width: 651px) and (max-width: 1023px) {
+  .cs-classes { grid-template-columns: repeat(2, minmax(180px, 1fr)); max-width: 640px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    scroll-behavior: auto !important;
+    animation-duration: 1ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 1ms !important;
+  }
+}

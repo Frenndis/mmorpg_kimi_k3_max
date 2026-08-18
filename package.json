@@ -9,6 +9,10 @@
     "build": "vite build",
     "lint": "oxlint",
     "petcheck": "node scripts/petcheck.mjs",
+    "questrewardcheck": "node scripts/questrewardcheck.mjs",
+    "ui-recovery-visual": "node scripts/ui-recovery-visual.mjs",
+    "unitframecheck": "node scripts/unitframecheck.mjs",
+    "ui-consistency": "node scripts/ui-consistency.mjs",
     "preview": "vite preview"
   },
   "dependencies": {

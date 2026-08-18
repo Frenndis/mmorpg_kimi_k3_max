@@ -59,6 +59,15 @@ export class Pet {
   get pos() { return this.group.position; }
   get height() { return this.model.height * this.scale; }
 
+  // Presentation-only state derived from the existing command/assist flags.
+  // It does not add a new pet behavior or alter command resolution.
+  get petState() {
+    if (this.dead) return 'reviving';
+    if (this.passive) return 'passive';
+    const target = this.orderedTarget || (this.game.autoAttack ? this.game.targetEntity : null);
+    return target && target.hostile && !target.dead ? 'attacking' : 'following';
+  }
+
   // Owner level, equipment, and talents are the source of truth. Rebuilding
   // these values never heals a living pet and never resurrects a dead one.
   refreshStats() {
@@ -76,7 +85,9 @@ export class Pet {
     } else {
       this.hp = Math.min(nextMaxHp, Math.max(0, oldHp));
     }
-    this.attackDamage = o.swingDamageMean() * this.template.damageScale;
+    // Pet damage follows the owner's active auto-attack weapon profile. A
+    // Ranger without a bow therefore has no silent main-hand damage source.
+    this.attackDamage = o.autoAttackDamageMean() * this.template.damageScale;
     this.armor = o.armor * this.template.armorScale;
     this.crit = o.crit * this.template.critScale;
     this.stats.attackDamage = this.attackDamage;

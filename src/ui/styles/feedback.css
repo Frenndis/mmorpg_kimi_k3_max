@@ -1,0 +1,135 @@
+/* Emberline feedback layer. Existing selectors are intentionally retained during migration. */
+
+/* ---------- zone banner ---------- */
+.zone-banner {
+  position: absolute;
+  top: 22%;
+  left: 0;
+  right: 0;
+  z-index: 30;
+  text-align: center;
+  font-size: 44px;
+  letter-spacing: 6px;
+  color: var(--color-amber-300);
+  text-shadow: 0 0 22px color-mix(in srgb, var(--color-amber-400) 45%, transparent), 0 2px 6px var(--color-charcoal-950);
+  pointer-events: none;
+  animation: zone-fade 3s ease-in-out forwards;
+}
+@keyframes zone-fade {
+  0% { opacity: 0; transform: scale(0.94); }
+  15% { opacity: 1; transform: scale(1); }
+  75% { opacity: 1; }
+  100% { opacity: 0; }
+}
+
+/* ---------- toasts ---------- */
+.toast-stack {
+  position: absolute;
+  top: 12%;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  align-items: center;
+  pointer-events: none;
+}
+.toast {
+  background: var(--surface-panel);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  padding: var(--space-2) var(--space-4);
+  font-size: 14px;
+  color: var(--text-primary);
+  animation: toast-in 200ms ease-out;
+}
+@keyframes toast-in {
+  from { opacity: 0; transform: translateY(-8px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.toast-error { border-color: var(--color-danger-400); color: var(--color-danger-300); }
+.toast-level { border-color: var(--color-amber-400); color: var(--color-amber-300); }
+.toast-loot { border-color: var(--color-recovery-400); color: var(--color-recovery-300); }
+.toast-spell { border-color: var(--color-cyan-400); color: var(--color-cyan-300); }
+.toast-quest { border-color: var(--color-amber-400); color: var(--color-amber-300); }
+
+
+/* ---------- death overlay ---------- */
+.death-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 40;
+  background: color-mix(in srgb, var(--color-charcoal-950) 76%, transparent);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-6);
+  pointer-events: auto;
+}
+.death-text {
+  font-size: 42px;
+  color: var(--color-steel-300);
+  letter-spacing: 4px;
+  font-style: italic;
+  text-shadow: 0 0 30px color-mix(in srgb, var(--color-cyan-400) 40%, transparent);
+  animation: ghost-pulse 2.6s ease-in-out infinite;
+}
+@keyframes ghost-pulse {
+  0%, 100% { opacity: 0.65; }
+  50% { opacity: 1; }
+}
+.death-release { font-size: 17px; padding: 9px 30px; }
+.death-kicker { color: var(--color-danger-300); font-size: var(--font-size-xs); letter-spacing: .16em; text-transform: uppercase; }
+
+/* Quest progress ping */
+.quest-pings {
+  position: absolute; top: 34%; left: 50%; transform: translateX(-50%);
+  z-index: 30; pointer-events: none; text-align: center;
+}
+.quest-ping {
+  color: var(--text-primary); font-size: 19px; font-family: var(--font-ui);
+  text-shadow: 0 0 6px var(--color-charcoal-950), 0 2px 3px var(--color-charcoal-950);
+  animation: questPing 2.6s ease-out forwards;
+}
+@keyframes questPing {
+  0% { opacity: 0; transform: translateY(12px); }
+  12% { opacity: 1; transform: translateY(0); }
+  75% { opacity: 1; }
+  100% { opacity: 0; transform: translateY(-14px); }
+}
+
+/* GCD sweep on action slots */
+.gcd-overlay {
+  position: absolute; inset: 0; border-radius: 3px; pointer-events: none;
+}
+
+/* Spell tooltip (action bar) — anchored above the hovered slot */
+.spell-tooltip {
+  position: absolute; bottom: 54px; left: 50%; transform: translateX(-50%);
+  z-index: 60; width: 240px; pointer-events: none;
+  background: var(--surface-panel); border: 1px solid var(--color-amber-400); border-radius: var(--radius-sm);
+  padding: var(--space-2) var(--space-3); font-size: var(--font-size-sm); color: var(--text-primary); text-align: left;
+  box-shadow: var(--shadow-panel);
+}
+.spell-tt-head { display: flex; align-items: center; gap: 7px; margin-bottom: 4px; }
+.spell-tt-icon { font-size: 20px; }
+.spell-tt-name { color: var(--color-amber-300); font-size: var(--font-size-md); font-weight: bold; }
+.spell-tt-meta { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-2); color: var(--color-cyan-300); font-size: var(--font-size-xs); margin-bottom: var(--space-1); }
+.spell-tt-effect { color: var(--color-amber-300); font-size: var(--font-size-sm); }
+.spell-tt-desc { color: var(--text-secondary); font-style: italic; margin-top: var(--space-1); font-size: var(--font-size-xs); }
+
+.tooltip-layer.spell-tooltip {
+  position: fixed;
+  left: auto;
+  top: auto;
+  bottom: auto;
+  transform: none;
+  z-index: var(--z-spell-tooltip);
+  width: 240px;
+  max-width: min(320px, calc(100vw - 16px));
+  box-sizing: border-box;
+  background: color-mix(in srgb, var(--color-charcoal-900) 96%, transparent);
+  border-color: var(--color-amber-400);
+}
